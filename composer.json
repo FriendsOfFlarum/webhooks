@@ -77,7 +77,7 @@
         "analyse:phpstan": "Run static analysis"
     },
     "require-dev": {
-        "flarum/phpstan": "^2.0.0-beta",
+        "flarum/phpstan": "^2.0.0",
         "flarum/tags": "*",
         "flarum/approval": "*"
     }
