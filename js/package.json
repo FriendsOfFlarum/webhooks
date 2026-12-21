@@ -4,7 +4,7 @@
   "prettier": "@flarum/prettier-config",
   "dependencies": {
     "@flarum/prettier-config": "^1.0.0",
-    "flarum-webpack-config": "^3.1.0",
+    "flarum-webpack-config": "^3.1.2",
     "webpack": "^5.106.2",
     "webpack-cli": "^7.2.3"
   },
