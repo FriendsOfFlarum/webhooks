@@ -77,11 +77,7 @@ class EventDeliveryTest extends WebhooksTestCase
 
     public static function services(): array
     {
-        return [
-            'discord' => ['discord', 'https://discord.com/api/webhooks/1/token'],
-            'slack'   => ['slack', 'https://webhooks.test/slack'],
-            'teams'   => ['microsoft-teams', 'https://example.webhook.office.com/webhookb2/a@b/IncomingWebhook/c/d'],
-        ];
+        return array_map(fn (string $service) => [$service, self::SERVICES[$service]], array_combine(array_keys(self::SERVICES), array_keys(self::SERVICES)));
     }
 
     #[Test]

@@ -12,6 +12,7 @@
 namespace FoF\Webhooks\Tests\integration;
 
 use Flarum\Extend;
+use FoF\Webhooks\Jobs\HandleEvent;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\WorkerOptions;
 use Monolog\Handler\TestHandler;
@@ -30,6 +31,25 @@ abstract class DeliveryTestCase extends WebhooksTestCase
         $this->extend((new Extend\Event())->listen(JobFailed::class, function (JobFailed $event) {
             $this->failed[] = (string) $event->exception;
         }));
+    }
+
+    protected function queueCommand(string $command, array $payload = []): void
+    {
+        $this->app()->getContainer()->make('flarum.queue.connection')->pushRaw(json_encode($payload + [
+            'uuid'     => 'x', 'displayName' => HandleEvent::class, 'job' => 'Illuminate\Queue\CallQueuedHandler@call',
+            'maxTries' => null, 'data' => ['commandName' => HandleEvent::class, 'command' => $command],
+        ]));
+    }
+
+    /** Written out, as the current class serializes itself differently. */
+    protected function queueAs20(object $event, array $payload = []): void
+    {
+        $this->queueCommand(
+            'O:'.strlen(HandleEvent::class).':"'.HandleEvent::class.'":2:{'
+                .serialize('name').serialize($event::class)
+                .serialize('event').serialize(\Opis\Closure\serialize($event)).'}',
+            $payload
+        );
     }
 
     protected function captureLog(): void

@@ -305,6 +305,16 @@ describe('tags', () => {
     expect(show).not.toHaveBeenCalled();
   });
 
+  test('can be shown in the messages of each service', () => {
+    const { modal } = edit({ tagId: ['5'] });
+
+    ['discord', 'slack', 'microsoft-teams'].forEach((service) => {
+      change(field(modal, 'service'), service);
+      m.redraw.sync();
+      expect(modal.textContent).toContain('modal.include_tags_label');
+    });
+  });
+
   test('are not offered without the Tags extension', () => {
     expect(edit({ tagId: ['5'] }).modal.textContent).toContain('modal.include_tags_label');
     unmount();

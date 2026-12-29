@@ -25,20 +25,9 @@ class Posted extends Action
          * @var \Flarum\Post\Event\Posted $event
          */
 
-        return Response::build($event)
-            ->setTitle(
-                $this->translate('post.posted', $event->post->discussion->title)
-            )
-            ->setUrl(
-                'discussion',
-                [
-                    'id' => $event->post->discussion->id,
-                ],
-                '/'.$event->post->number
-            )
+        return $this->message($event, 'posted')
             ->setDescription(Post::getContent($event->post, $webhook))
             ->setAuthor($event->actor)
-            ->setColor('26de81')
             ->setTimestamp($event->post->created_at);
     }
 

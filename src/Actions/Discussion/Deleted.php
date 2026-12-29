@@ -11,7 +11,6 @@
 
 namespace FoF\Webhooks\Actions\Discussion;
 
-use Carbon\Carbon;
 use FoF\Webhooks\Response;
 
 /**
@@ -23,12 +22,7 @@ class Deleted extends Action
 
     public function handle($webhook, $event): Response
     {
-        return Response::build($event)
-            ->setTitle(
-                $this->translate('discussion.deleted', $event->discussion->title)
-            )
-            ->setAuthor($this->actor($webhook, $event))
-            ->setColor('fed330')
-            ->setTimestamp(Carbon::now());
+        return $this->message($event, 'deleted', $event->discussion->title)
+            ->setAuthor($this->actor($webhook, $event));
     }
 }

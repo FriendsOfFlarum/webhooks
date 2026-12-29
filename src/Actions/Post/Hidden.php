@@ -24,20 +24,8 @@ class Hidden extends Action
 
     public function handle(Webhook $webhook, $event): Response
     {
-        return Response::build($event)
-            ->setTitle(
-                $this->translate('post.hidden', $event->post->discussion->title)
-            )
-            ->setUrl(
-                'discussion',
-                [
-                    'id' => $event->post->discussion->id,
-                ],
-                '/'.$event->post->number
-            )
+        return $this->message($event, 'hidden')
             ->setDescription(Post::getContent($event->post, $webhook))
-            ->setAuthor($event->actor)
-            ->setColor('26de81')
-            ->setTimestamp($event->post->hidden_at);
+            ->setAuthor($event->actor);
     }
 }

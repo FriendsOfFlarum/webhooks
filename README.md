@@ -47,16 +47,14 @@ Refer to the official Slack documentation for more info: https://docs.slack.dev/
 
 #### Microsoft Teams
 
-Refer to official Microsoft Teams documentation for more info: https://support.microsoft.com/en-us/office/create-incoming-webhooks-with-workflows-for-microsoft-teams-8ae491c7-0394-4861-ba59-055e33f75498.
-Note that the old method ([Microsoft/Office 365 Connectors](https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook)) still work as of January 2026, but are deprecated.
+Refer to the official Microsoft Teams documentation for more info: https://support.microsoft.com/en-us/office/create-incoming-webhooks-with-workflows-for-microsoft-teams-8ae491c7-0394-4861-ba59-055e33f75498.
 
-1. Navigate to the channel where you want to add the webhook.
-2. Click the `...` (More options) next to the channel name.
-3. Select **Connectors**.
-4. Search for **Incoming Webhook** and click **Configure**.
-5. Give it a name and click **Create**.
-6. Copy the URL displayed at the bottom of the window.
+1. Open **Workflows** in Teams.
+2. Search for the template **Send webhook alerts to a channel**. The ones for specific people, or for people in an organization, need a sign-in that the forum doesn't have.
+3. Choose the team and channel to post to, and click **Save**.
+4. Copy the **webhook URL** from the workflow's details.
 
+Microsoft shut down the older connectors in May 2026. Nothing is sent to webhooks with a connector's URL (`*.webhook.office.com`), and the admin panel says so: replace the URL with that of a workflow. The other settings of the webhook are kept.
 
 ### Delivery
 
@@ -93,6 +91,9 @@ Other extensions can add events and services with `FoF\Webhooks\Extend\FoFWebhoo
 - A model that no longer exists when the job runs has the attributes it had at the time, except hidden attributes and those named like an email address, IP address, password, token or secret. If it was already deleted when the event happened, it has its loaded relations too. Of a deleted user, there are only the names, and possibly the join date and the discussion and comment counts.
 - An event's own properties are stored in the queue. Don't put private data in them.
 - An adapter should send with `$this->request()`, which turns any status other than 2xx into an exception. `$this->client` has the timeouts too. `$response->deliveryId` identifies the delivery and is the same for each retry.
+- A message has the time of the event, at each retry too, unless the action sets another one with `setTimestamp()`. `$response->timestamp` is in ISO 8601 format.
+- `$response->getTags()` has the names of the webhook's tags that the discussion has, or had when it was deleted, and that the webhook's audience can see.
+- `FoF\Webhooks\Helpers\Text::limit()` cuts text to a service's limit without splitting characters. Escape what members wrote for the service's markup, after that.
 
 ### Links
 

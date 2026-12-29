@@ -369,7 +369,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
       20
     );
 
-    if ('flarum-tags' in flarum.extensions && this.tagIds().length && this.service() !== 'microsoft-teams') {
+    if ('flarum-tags' in flarum.extensions && this.tagIds().length) {
       items.add(
         'includeTags',
         <FormGroup

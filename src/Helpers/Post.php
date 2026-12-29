@@ -37,21 +37,15 @@ class Post
         $viewer = $webhook->asGuest() ? new Guest() : null;
 
         if ($webhook->use_plain_text) {
-            $content = (new Html2Text($viewer ? $post->formatContentFor($viewer) : $post->formatContent()))->getText();
+            $content = (new Html2Text($viewer ? $post->formatContentFor($viewer) : $post->formatContent(), ['width' => 0]))->getText();
         } else {
             $content = $viewer ? $post->getContentFor($viewer) : $post->content;
         }
 
         $maxLength = $webhook->max_post_content_length;
 
-        if ($maxLength) {
-            $origLen = strlen($content);
-
-            $content = trim(substr($content, 0, $maxLength));
-
-            if ($origLen > $maxLength + 1) {
-                $content .= '...';
-            }
+        if ($maxLength && mb_strlen($content) > $maxLength) {
+            $content = trim(Text::cut($content, $maxLength)).'...';
         }
 
         return $content;

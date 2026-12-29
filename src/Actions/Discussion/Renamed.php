@@ -23,16 +23,11 @@ class Renamed extends Action
 
     public function handle(Webhook $webhook, $event): ?Response
     {
-        return Response::build($event)
-            ->setTitle(
-                $this->translate('discussion.renamed.title', $event->oldTitle)
-            )
+        return $this->message($event, 'renamed.title', $event->oldTitle)
             ->setURL('discussion', [
                 'id' => $event->discussion->id,
             ])
             ->setDescription($this->translate('discussion.renamed.description', $event->discussion->title))
-            ->setAuthor($event->actor)
-            ->setColor('fed330')
-            ->setTimestamp($event->discussion->last_posted_at);
+            ->setAuthor($event->actor);
     }
 }

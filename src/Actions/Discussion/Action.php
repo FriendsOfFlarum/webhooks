@@ -13,6 +13,7 @@ namespace FoF\Webhooks\Actions\Discussion;
 
 use FoF\Webhooks\Audience;
 use FoF\Webhooks\Models\Webhook;
+use FoF\Webhooks\Response;
 
 /**
  * @template T
@@ -27,5 +28,15 @@ abstract class Action extends \FoF\Webhooks\Action
     public function ignore(Webhook $webhook, $event): bool
     {
         return !resolve(Audience::class)->includes($webhook, $event->discussion);
+    }
+
+    /**
+     * @param T $event
+     */
+    protected function message($event, string $id, string $title): Response
+    {
+        return Response::build($event)
+            ->setTitle($this->translate("discussion.$id", $title))
+            ->setColor('fed330');
     }
 }

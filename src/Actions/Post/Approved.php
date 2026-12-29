@@ -28,7 +28,9 @@ class Approved extends Posted
         if ($event->post->number === 1 && $webhook->asGuest()) {
             // Send the 'discussion started' message
             return resolve(DiscussionStartedAction::class)
-                ->handle($webhook, new DiscussionStartedEvent($event->post->discussion, $event->post->user));
+                ->handle($webhook, new DiscussionStartedEvent($event->post->discussion, $event->post->user))
+                // The tags are those the discussion had at the approval.
+                ->withEvent($event);
         }
 
         $response = parent::handle($webhook, $event);
@@ -39,7 +41,9 @@ class Approved extends Posted
                 ->setTitle(
                     $this->translate('post.approved', $event->post->discussion->title)
                 )
-                ->setDescription(null);
+                ->setDescription(null)
+                // Without one of its own, the message has the time of the approval.
+                ->setTimestamp(null);
         } else {
             // Send the 'new post' message
             $response->setAuthor($event->post->user);

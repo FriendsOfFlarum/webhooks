@@ -24,16 +24,12 @@ class Started extends Action
 
     public function handle(Webhook $webhook, $event): Response
     {
-        return Response::build($event)
-            ->setTitle(
-                $this->translate('discussion.started', $event->discussion->title)
-            )
+        return $this->message($event, 'started', $event->discussion->title)
             ->setURL('discussion', [
                 'id' => $event->discussion->id,
             ])
             ->setDescription(Post::getContent($event->discussion->firstPost, $webhook))
             ->setAuthor($event->actor)
-            ->setColor('fed330')
             ->setTimestamp($event->discussion->created_at);
     }
 }

@@ -24,20 +24,8 @@ class Revised extends Action
 
     public function handle(Webhook $webhook, $event): Response
     {
-        return Response::build($event)
-            ->setTitle(
-                $this->translate('post.revised', $event->post->discussion->title)
-            )
-            ->setUrl(
-                'discussion',
-                [
-                    'id' => $event->post->discussion->id,
-                ],
-                '/'.$event->post->number
-            )
+        return $this->message($event, 'revised')
             ->setDescription(Post::getContent($event->post, $webhook))
-            ->setAuthor($event->actor)
-            ->setColor('26de81')
-            ->setTimestamp($event->post->edited_at);
+            ->setAuthor($event->actor);
     }
 }
