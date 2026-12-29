@@ -43,6 +43,7 @@ export const webhookData = (id: string, attributes: Record<string, unknown> = {}
     includeTags: false,
     maxPostContentLength: null,
     isValid: true,
+    hasSecret: false,
     ...attributes,
   },
 });
@@ -77,7 +78,7 @@ export function bootstrap() {
     },
     settings: { extensions_enabled: '["fof-webhooks"]', 'fof-webhooks.debug': false },
     dbDriver: 'sqlite',
-    'fof-webhooks.services': ['discord', 'slack', 'microsoft-teams'],
+    'fof-webhooks.services': ['discord', 'slack', 'microsoft-teams', 'json'],
     'fof-webhooks.events': [STARTED, POSTED, 'Acme\\Shop\\Event\\Sold'],
   });
 

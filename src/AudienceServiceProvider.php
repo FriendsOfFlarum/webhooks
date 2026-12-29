@@ -20,6 +20,7 @@ use Flarum\Post\Event\Deleting as PostDeleting;
 use Flarum\Post\Post;
 use Flarum\User\Event\Deleting as UserDeleting;
 use Flarum\User\User;
+use FoF\Webhooks\Adapters\Json\Payload;
 use Illuminate\Contracts\Events\Dispatcher;
 
 class AudienceServiceProvider extends AbstractServiceProvider
@@ -28,6 +29,7 @@ class AudienceServiceProvider extends AbstractServiceProvider
     {
         $this->container->singleton(Audience::class);
         $this->container->singleton(Deliveries::class);
+        $this->container->singleton(Payload::ADDITIONS, fn () => []);
     }
 
     public function boot(Dispatcher $events, Audience $audience): void

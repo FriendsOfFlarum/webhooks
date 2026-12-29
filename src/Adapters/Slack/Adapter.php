@@ -107,7 +107,7 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
      */
     public static function isValidURL(string $url): bool
     {
-        // allow any URL as multiple services support Slack webhook payloads
-        return true;
+        // Other services accept Slack's format too, some of them on a local network.
+        return static::hasSchemeAndHost($url, 'http', 'https');
     }
 }

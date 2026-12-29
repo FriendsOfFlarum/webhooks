@@ -13,6 +13,7 @@ namespace FoF\Webhooks\Actions\Post;
 
 use Flarum\Discussion\Event\Started as DiscussionStartedEvent;
 use FoF\Webhooks\Actions\Discussion\Started as DiscussionStartedAction;
+use FoF\Webhooks\Adapters\Json\Payload;
 use FoF\Webhooks\Models\Webhook;
 use FoF\Webhooks\Response;
 
@@ -30,7 +31,8 @@ class Approved extends Posted
             return resolve(DiscussionStartedAction::class)
                 ->handle($webhook, new DiscussionStartedEvent($event->post->discussion, $event->post->user))
                 // The tags are those the discussion had at the approval.
-                ->withEvent($event);
+                ->withEvent($event)
+                ->setEventName(Payload::EVENTS[DiscussionStartedEvent::class]);
         }
 
         $response = parent::handle($webhook, $event);
@@ -46,7 +48,7 @@ class Approved extends Posted
                 ->setTimestamp(null);
         } else {
             // Send the 'new post' message
-            $response->setAuthor($event->post->user);
+            $response->setAuthor($event->post->user)->setEventName(Payload::EVENTS[parent::EVENT]);
         }
 
         return $response;

@@ -238,7 +238,10 @@ class MessageTest extends DeliveryTestCase
 
     public static function services(): array
     {
-        return array_map(fn (string $service) => [$service], array_combine(array_keys(self::SERVICES), array_keys(self::SERVICES)));
+        // JSON isn't a message to read, and has its own tests.
+        $services = array_keys(array_diff_key(self::SERVICES, ['json' => true]));
+
+        return array_map(fn (string $service) => [$service], array_combine($services, $services));
     }
 
     #[Test]

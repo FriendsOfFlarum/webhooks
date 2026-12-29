@@ -12,6 +12,7 @@
 namespace FoF\Webhooks\Tests\unit;
 
 use FoF\Webhooks\Adapters\Discord\Adapter as Discord;
+use FoF\Webhooks\Adapters\Json\Adapter as Json;
 use FoF\Webhooks\Adapters\MicrosoftTeams\Adapter as Teams;
 use FoF\Webhooks\Adapters\Slack\Adapter as Slack;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -34,6 +35,21 @@ class AdapterUrlTest extends TestCase
             'discord, no token'         => [Discord::class, 'https://discord.com/api/webhooks/123/', false],
             'slack'                     => [Slack::class, 'https://hooks.slack.com/services/T0/B0/x', true],
             'slack, compatible service' => [Slack::class, 'https://chat.example.com/hooks/x', true],
+            'slack, on a local network' => [Slack::class, 'http://chat.local:8065/hooks/x', true],
+            'slack, blank'              => [Slack::class, '', false],
+            'slack, no scheme'          => [Slack::class, 'hooks.slack.com/services/T0/B0/x', false],
+            'slack, no host'            => [Slack::class, 'https:///services/T0/B0/x', false],
+            'slack, other scheme'       => [Slack::class, 'ftp://hooks.slack.com/x', false],
+
+            'json'                      => [Json::class, 'https://example.com/hook?key=1', true],
+            'json, only a host'         => [Json::class, 'https://example.com', true],
+            'json, port'                => [Json::class, 'HTTPS://example.com:8443/hook', true],
+            'json, IP address'          => [Json::class, 'https://192.0.2.1/hook', true],
+            'json, other alphabet'      => [Json::class, 'https://exämple.com/hök', true],
+            'json, not https'           => [Json::class, 'http://example.com/hook', false],
+            'json, no host'             => [Json::class, 'https:///hook', false],
+            'json, blank'               => [Json::class, '', false],
+            'json, leading text'        => [Json::class, 'x https://example.com', false],
 
             'teams, power platform'     => [Teams::class, "https://default0a1b.2c.environment.api.powerplatform.com:443$current", true],
             'teams, without the port'   => [Teams::class, "https://default0a1b.2c.environment.api.powerplatform.com$current", true],

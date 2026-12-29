@@ -38,6 +38,9 @@ class Response
     /** Identifies the delivery to the webhook. Retries have the same one. */
     public ?string $deliveryId = null;
 
+    /** What services that send events as data call it. When it isn't set, the default for the event. */
+    public ?string $eventName = null;
+
     public object $event;
 
     protected ?Webhook $webhook = null;
@@ -108,6 +111,13 @@ class Response
         return $this;
     }
 
+    public function setEventName(?string $name): self
+    {
+        $this->eventName = $name;
+
+        return $this;
+    }
+
     public function getColor(): float|int|null
     {
         return $this->color ? hexdec(ltrim($this->color, '#')) : null;
@@ -123,7 +133,7 @@ class Response
         return $this->author?->exists ? $this->userUrl($this->author) : null;
     }
 
-    protected function userUrl(User $user): string
+    public function userUrl(User $user): string
     {
         $slug = resolve(SlugManager::class)->forResource(User::class)->toSlug($user);
 
@@ -152,6 +162,11 @@ class Response
     public function getWebhookName(): ?string
     {
         return $this->webhook->name;
+    }
+
+    public function getWebhook(): ?Webhook
+    {
+        return $this->webhook;
     }
 
     public function withWebhook(Webhook $webhook): self

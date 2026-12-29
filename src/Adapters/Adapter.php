@@ -165,6 +165,13 @@ abstract class Adapter
      */
     abstract public static function isValidURL(string $url): bool;
 
+    protected static function hasSchemeAndHost(string $url, string ...$schemes): bool
+    {
+        $parts = parse_url($url) ?: [];
+
+        return in_array(strtolower($parts['scheme'] ?? ''), $schemes, true) && ($parts['host'] ?? '') !== '';
+    }
+
     /**
      * @param string $url
      * @param array  $json
@@ -175,9 +182,21 @@ abstract class Adapter
      */
     protected function request(string $url, array $json): ResponseInterface
     {
+        return $this->post($url, $this->encode($json));
+    }
+
+    /**
+     * Sends JSON that is already encoded, byte for byte.
+     *
+     * @param array<string, string> $headers
+     *
+     * @throws GuzzleException
+     */
+    protected function post(string $url, string $body, array $headers = []): ResponseInterface
+    {
         $response = $this->client->request('POST', $url, [
-            'body'            => $this->encode($json),
-            'headers'         => ['Content-Type' => 'application/json'],
+            'body'            => $body,
+            'headers'         => ['Content-Type' => 'application/json'] + $headers,
             'allow_redirects' => false,
         ]);
 
