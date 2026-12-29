@@ -4,14 +4,13 @@ beforeAll(bootstrap);
 beforeEach(reset);
 
 test('overlapping saves wait for each other, so a late response or rollback cannot restore old values', async () => {
-  const saved: Record<string, unknown> = {};
   onRequest(async ({ body }) => {
     if (body.attributes.url) {
       await new Promise((resolve) => setTimeout(resolve, 20));
       return { status: 500 };
     }
 
-    return { body: { data: webhookData('1', Object.assign(saved, body.attributes)) } };
+    return { body: { data: webhookData('1', body.attributes) } };
   });
 
   const webhook = pushWebhook();
@@ -30,4 +29,5 @@ test('reads missing and numeric IDs', () => {
   expect(pushWebhook('1', { groupId: 1, tagId: null }).groupId()).toBe('1');
   expect(pushWebhook('1', { groupId: null }).groupId()).toBeNull();
   expect(pushWebhook('1', { tagId: null }).tags()).toEqual([]);
+  expect(pushWebhook('1', { tagId: [5] }).tagId()).toEqual(['5']);
 });

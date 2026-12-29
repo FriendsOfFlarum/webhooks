@@ -2,24 +2,28 @@ import type Mithril from 'mithril';
 
 import app from 'flarum/admin/app';
 import Button from 'flarum/common/components/Button';
-import Dropdown from 'flarum/common/components/Dropdown';
 import FieldSet from 'flarum/common/components/FieldSet';
 import Form from 'flarum/common/components/Form';
 import FormGroup from 'flarum/common/components/FormGroup';
 import FormModal, { type IFormModalAttrs } from 'flarum/common/components/FormModal';
-import Icon from 'flarum/common/components/Icon';
 import Switch from 'flarum/common/components/Switch';
 import Group from 'flarum/common/models/Group';
 import extractText from 'flarum/common/utils/extractText';
-import generateElementId from 'flarum/common/utils/generateElementId';
 import ItemList from 'flarum/common/utils/ItemList';
 import Stream from 'flarum/common/utils/Stream';
 
-import type Webhook from '../models/Webhook';
+import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
+import type Tag from 'ext:flarum/tags/common/models/Tag';
 
-export const GROUP_ICONS: Record<string, string> = {
-  [Group.GUEST_ID]: 'fas fa-globe',
-  [Group.MEMBER_ID]: 'fas fa-user',
+import type Webhook from '../models/Webhook';
+import { serviceHelp, serviceName, services, translated } from '../utils/services';
+
+const EVENT_GROUP_PRIORITIES: Record<string, number> = {
+  'flarum.discussion': 50,
+  'flarum.post': 40,
+  'flarum.approval': 30,
+  'flarum.user': 20,
+  'flarum.group': 10,
 };
 
 export interface WebhookEvent {
@@ -29,127 +33,84 @@ export interface WebhookEvent {
 }
 
 export interface WebhookEditModalAttrs extends IFormModalAttrs {
-  webhook: Webhook;
+  /** Left out to add a webhook. */
+  webhook?: Webhook;
+  oncreated?: (webhook: Webhook) => void;
 }
 
 export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
+  // A long form is easily lost to a stray click.
+  protected static readonly isDismissibleViaBackdropClick: boolean = false;
+
   webhook!: Webhook;
 
+  service!: Stream<string>;
+  url!: Stream<string>;
+  events!: Stream<string[]>;
   groupId!: Stream<string>;
-  extraText!: Stream<string>;
+  tagIds!: Stream<string[]>;
+  includeTags!: Stream<boolean>;
   name!: Stream<string>;
+  extraText!: Stream<string>;
   usePlainText!: Stream<boolean>;
   maxPostContentLength!: Stream<string | number>;
-  includeTags!: Stream<boolean>;
+
+  loadingTags = false;
 
   protected initialData?: Record<string, unknown>;
-
-  protected readonly groupButtonId = generateElementId();
-  protected readonly groupHelpId = generateElementId();
 
   oninit(vnode: Mithril.Vnode<WebhookEditModalAttrs, this>) {
     super.oninit(vnode);
 
-    this.webhook = this.attrs.webhook;
+    const webhook = (this.webhook = this.attrs.webhook ?? app.store.createRecord<Webhook>('fof-webhooks'));
+    const groupId = webhook.groupId();
 
-    this.groupId = Stream(this.webhook.groupId() ?? Group.GUEST_ID);
-    this.extraText = Stream(this.webhook.extraText() ?? '');
-    this.name = Stream(this.webhook.name() ?? '');
-    this.usePlainText = Stream(this.webhook.usePlainText());
-    this.maxPostContentLength = Stream<string | number>(this.webhook.maxPostContentLength() ?? '');
-    this.includeTags = Stream(this.webhook.includeTags());
+    this.service = Stream(webhook.service() ?? services()[0]);
+    this.url = Stream(webhook.url() ?? '');
+    this.events = Stream(webhook.events());
+    // The server treats a webhook whose group no longer exists as one for guests.
+    this.groupId = Stream(groupId === Group.ADMINISTRATOR_ID ? groupId : Group.GUEST_ID);
+    this.tagIds = Stream(webhook.tagId());
+    this.includeTags = Stream(webhook.includeTags());
+    this.name = Stream(webhook.name() ?? '');
+    this.extraText = Stream(webhook.extraText() ?? '');
+    this.usePlainText = Stream(webhook.usePlainText());
+    this.maxPostContentLength = Stream<string | number>(webhook.maxPostContentLength() || '');
   }
 
   className() {
-    return 'Modal--medium';
+    return 'WebhookEditModal Modal--medium';
   }
 
   title() {
-    return app.translator.trans('fof-webhooks.admin.settings.modal.title');
+    return app.translator.trans(`fof-webhooks.admin.modal.${this.webhook.exists ? 'edit' : 'add'}_title`);
   }
 
   content() {
     return (
-      <div className="FofWebhooksModal Modal-body">
-        <Form>{this.fields().toArray()}</Form>
+      <div className="Modal-body">
+        <Form>{this.sections().toArray()}</Form>
       </div>
     );
   }
 
   /**
-   * The form's fields. One added here is saved once its value is in `submitData()`.
+   * The form's groups of fields. A field added to one is saved once its value is in `submitData()`.
    */
-  fields(): ItemList<Mithril.Children> {
+  sections(): ItemList<Mithril.Children> {
     const items = new ItemList<Mithril.Children>();
+    const dirty = this.isDirty();
 
-    items.add(
-      'usePlainText',
-      <FormGroup
-        type="boolean"
-        stream={this.usePlainText}
-        label={app.translator.trans('fof-webhooks.admin.settings.modal.use_plain_text_label')}
-        inputAttrs={{ name: 'usePlainText' }}
-      />,
-      70
-    );
-
-    items.add(
-      'maxPostContentLength',
-      <FormGroup
-        type="number"
-        min="0"
-        name="maxPostContentLength"
-        stream={this.maxPostContentLength}
-        label={app.translator.trans('fof-webhooks.admin.settings.modal.max_post_content_length_label')}
-        help={app.translator.trans('fof-webhooks.admin.settings.modal.max_post_content_length_help')}
-      />,
-      60
-    );
-
-    items.add(
-      'extraText',
-      <FormGroup
-        type="text"
-        name="extraText"
-        stream={this.extraText}
-        label={app.translator.trans('fof-webhooks.admin.settings.modal.extra_text_label')}
-        help={app.translator.trans('fof-webhooks.admin.settings.modal.extra_text_help')}
-      />,
-      50
-    );
-
-    items.add(
-      'name',
-      <FormGroup
-        type="text"
-        name="name"
-        stream={this.name}
-        placeholder={app.forum.attribute('title')}
-        label={app.translator.trans('fof-webhooks.admin.settings.modal.name_label')}
-        help={app.translator.trans('fof-webhooks.admin.settings.modal.name_help')}
-      />,
-      40
-    );
-
-    items.add('group', this.groupField(), 30);
-
-    items.add(
-      'events',
-      <FieldSet
-        className="Webhook-events"
-        label={extractText(app.translator.trans('fof-webhooks.admin.settings.modal.events_label'))}
-        description={extractText(app.translator.trans('fof-webhooks.admin.settings.modal.description'))}
-      >
-        {this.eventsItems().toArray()}
-      </FieldSet>,
-      20
-    );
+    items.add('connection', this.section('connection', this.connectionFields()), 50);
+    items.add('events', this.section('events', this.eventFields()), 40);
+    items.add('filters', this.section('filters', this.filterFields()), 30);
+    items.add('message', this.section('message', this.messageFields()), 20);
 
     items.add(
       'submit',
-      <div className="Form-group">
-        <Button type="submit" className="Button Button--primary" loading={this.loading} disabled={!this.isDirty()}>
-          {app.translator.trans('core.admin.settings.submit_button')}
+      <div className="Form-group Form-controls">
+        <Button type="submit" className="Button Button--primary" loading={this.loading} disabled={!dirty && this.webhook.exists}>
+          {app.translator.trans(`fof-webhooks.admin.modal.${this.webhook.exists ? 'save' : 'add'}_button`)}
         </Button>
       </div>,
       -10
@@ -158,85 +119,59 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     return items;
   }
 
-  groupField(): Mithril.Children {
-    const group = this.group();
-    const label = app.translator.trans('fof-webhooks.admin.settings.modal.group_label');
-
+  section(key: string, fields: ItemList<Mithril.Children>): Mithril.Children {
     return (
-      <div className="Form-group">
-        <label for={this.groupButtonId}>{label}</label>
-        <div id={this.groupHelpId} className="helpText">
-          {app.translator.trans('fof-webhooks.admin.settings.modal.group_help')}
-        </div>
-
-        <Dropdown
-          label={[<Icon name={this.groupIcon(group)} />, group.namePlural()]}
-          accessibleToggleLabel={extractText(label)}
-          buttonClassName="Button Button--danger"
-          buttonAttrs={{ id: this.groupButtonId, name: 'groupId', 'aria-describedby': this.groupHelpId }}
-        >
-          {this.groupOptions().toArray()}
-        </Dropdown>
-      </div>
+      <FieldSet
+        className={`WebhookEditModal-section WebhookEditModal-${key}`}
+        label={extractText(app.translator.trans(`fof-webhooks.admin.modal.${key}_heading`))}
+        description={translated(`fof-webhooks.admin.modal.${key}_description`) ?? undefined}
+      >
+        {fields.toArray()}
+      </FieldSet>
     );
   }
 
-  groupOptions(): ItemList<Mithril.Children> {
+  connectionFields(): ItemList<Mithril.Children> {
     const items = new ItemList<Mithril.Children>();
-    const selected = this.group().id();
+    const available = [...new Set([...services(), this.service()])];
 
-    [Group.ADMINISTRATOR_ID, Group.GUEST_ID].forEach((id) => {
-      const group = app.store.getById<Group>('groups', id);
+    items.add(
+      'service',
+      <FormGroup
+        type="select"
+        name="service"
+        stream={this.service}
+        options={Object.fromEntries(available.map((service) => [service, serviceName(service)]))}
+        default={available[0]}
+        label={app.translator.trans('fof-webhooks.admin.modal.service_label')}
+      />,
+      20
+    );
 
-      if (!group) return;
-
-      items.add(
-        id,
-        <Button active={selected === id} disabled={selected === id} icon={this.groupIcon(group)} onclick={() => this.groupId(id)}>
-          {group.namePlural()}
-        </Button>
-      );
-    });
+    items.add(
+      'url',
+      <FormGroup
+        type="url"
+        name="url"
+        required
+        placeholder="https://"
+        stream={this.url}
+        label={app.translator.trans('fof-webhooks.admin.modal.url_label')}
+        help={serviceHelp(this.service())}
+      />,
+      10
+    );
 
     return items;
   }
 
-  /**
-   * The chosen group. Webhooks whose group no longer exists are sent what guests can see.
-   */
-  protected group(): Group {
-    return app.store.getById<Group>('groups', this.groupId()) ?? app.store.getById<Group>('groups', Group.GUEST_ID)!;
-  }
-
-  protected groupIcon(group: Group): string {
-    return group.icon() || GROUP_ICONS[group.id()!];
-  }
-
-  eventsItems(): ItemList<Mithril.Children> {
-    const items = new ItemList<Mithril.Children>();
-
-    if (this.webhook.service() !== 'microsoft-teams') {
-      items.add(
-        'includeTags',
-        <Switch state={this.includeTags()} onchange={this.includeTags} disabled={!this.webhook.tagId().length} inputAttrs={{ name: 'includeTags' }}>
-          {app.translator.trans('fof-webhooks.admin.settings.modal.include_matching_tags_label')}
-        </Switch>,
-        20
-      );
-    }
-
-    items.add('groups', <div className="Webhook-eventGroups">{this.eventGroupItems().toArray()}</div>, 10);
-
-    return items;
-  }
-
-  eventGroupItems(): ItemList<Mithril.Children> {
+  eventFields(): ItemList<Mithril.Children> {
     const items = new ItemList<Mithril.Children>();
     const groups = this.groupEvents();
 
     Object.keys(groups)
-      .sort()
-      .forEach((group) => items.add(group, this.eventGroup(group, groups[group])));
+      .sort((a, b) => this.eventGroupTitle(a).localeCompare(this.eventGroupTitle(b)))
+      .forEach((group) => items.add(group, this.eventGroup(group, groups[group]), EVENT_GROUP_PRIORITIES[group]));
 
     return items;
   }
@@ -254,30 +189,45 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     return groups;
   }
 
+  eventGroupTitle(group: string): string {
+    return translated(`fof-webhooks.admin.settings.actions.${group}.title`) ?? group;
+  }
+
   eventGroup(group: string, events: WebhookEvent[]): Mithril.Children {
-    const title = this.translate(group, 'title', group);
+    const title = this.eventGroupTitle(group);
+    const all = events.every(({ className }) => this.events().includes(className));
+    const toggle = extractText(app.translator.trans(`fof-webhooks.admin.modal.${all ? 'clear' : 'select'}_all_button`));
 
     return (
-      <div className="Webhook-eventGroup" role="group" aria-label={title}>
-        <h3>{title}</h3>
-        {this.eventGroupSwitches(group, events).toArray()}
+      <div className="WebhookEditModal-eventGroup" role="group" aria-label={title}>
+        <div className="WebhookEditModal-eventGroupHeader">
+          <h4>{title}</h4>
+          <Button
+            className="Button Button--link"
+            aria-label={`${title}: ${toggle}`}
+            onclick={() =>
+              this.toggleEvents(
+                events.map(({ className }) => className),
+                !all
+              )
+            }
+          >
+            {toggle}
+          </Button>
+        </div>
+        {this.eventItems(group, events).toArray()}
       </div>
     );
   }
 
-  eventGroupSwitches(group: string, events: WebhookEvent[]): ItemList<Mithril.Children> {
+  eventItems(group: string, events: WebhookEvent[]): ItemList<Mithril.Children> {
     const items = new ItemList<Mithril.Children>();
-    const selected = this.webhook.selectedEvents();
 
     events.forEach(({ className, name }) =>
       items.add(
         className,
-        <Switch
-          state={selected.includes(className)}
-          loading={this.webhook.isSavingEvent(className)}
-          onchange={(enabled: boolean) => this.toggleEvent(className, enabled)}
-        >
-          {this.translate(group, name.toLowerCase(), name)}
+        <Switch state={this.events().includes(className)} onchange={(enabled: boolean) => this.toggleEvents([className], enabled)}>
+          {translated(`fof-webhooks.admin.settings.actions.${group}.${name.toLowerCase()}`) ?? name}
         </Switch>
       )
     );
@@ -285,13 +235,155 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     return items;
   }
 
-  /**
-   * Extensions can register events we have no translation for.
-   */
-  protected translate(group: string, key: string, fallback: string): string {
-    const id = `fof-webhooks.admin.settings.actions.${group}.${key}`;
+  toggleEvents(classNames: string[], enabled: boolean) {
+    const others = this.events().filter((event) => !classNames.includes(event));
 
-    return id in app.translator.translations ? app.translator.trans(id, {}, true) : fallback;
+    this.events(enabled ? [...others, ...classNames] : others);
+  }
+
+  filterFields(): ItemList<Mithril.Children> {
+    const items = new ItemList<Mithril.Children>();
+
+    items.add(
+      'group',
+      <FormGroup
+        type="select"
+        name="groupId"
+        stream={this.groupId}
+        options={{
+          [Group.GUEST_ID]: extractText(app.translator.trans('fof-webhooks.admin.modal.audience_guests_option')),
+          [Group.ADMINISTRATOR_ID]: extractText(app.translator.trans('fof-webhooks.admin.modal.audience_admins_option')),
+        }}
+        default={Group.GUEST_ID}
+        label={app.translator.trans('fof-webhooks.admin.modal.audience_label')}
+        help={app.translator.trans('fof-webhooks.admin.modal.audience_help')}
+      />,
+      20
+    );
+
+    if ('flarum-tags' in flarum.extensions) items.add('tags', this.tagsField(), 10);
+
+    return items;
+  }
+
+  tagsField(): Mithril.Children {
+    const label = extractText(app.translator.trans('fof-webhooks.admin.modal.tags_label'));
+    const tags = this.selectedTags();
+    const count = this.tagIds().length;
+    const action = extractText(app.translator.trans('fof-webhooks.admin.modal.choose_tags_button'));
+
+    return (
+      <div className="Form-group" role="group" aria-label={label}>
+        <label aria-hidden="true">{label}</label>
+        <div className="helpText">{app.translator.trans('fof-webhooks.admin.modal.tags_help')}</div>
+        <div className="WebhookEditModal-tags">
+          <span>
+            {tags.length ? tagsLabel(tags) : app.translator.trans(`fof-webhooks.admin.webhooks.${count ? 'tags' : 'any_tag'}_text`, { count })}
+          </span>
+          <Button className="Button" icon="fas fa-tags" loading={this.loadingTags} onclick={this.chooseTags.bind(this)}>
+            {action}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  protected selectedTags(): Tag[] {
+    return this.tagIds()
+      .map((id) => app.store.getById<Tag>('tags', id))
+      .filter((tag): tag is Tag => !!tag);
+  }
+
+  async chooseTags() {
+    this.loadingTags = true;
+
+    try {
+      // Without them, the current selection would look empty and be lost on submitting.
+      await app.tagList.load(['parent']);
+
+      await app.modal.show(
+        () => import('ext:flarum/tags/common/components/TagSelectionModal'),
+        {
+          selectedTags: this.selectedTags(),
+          onsubmit: (tags: Tag[]) => this.tagIds(tags.map((tag) => tag.id()!)),
+        },
+        true
+      );
+    } catch {
+      // Shown by core's alert.
+    }
+
+    this.loadingTags = false;
+    m.redraw();
+  }
+
+  messageFields(): ItemList<Mithril.Children> {
+    const items = new ItemList<Mithril.Children>();
+
+    items.add(
+      'name',
+      <FormGroup
+        type="text"
+        name="name"
+        stream={this.name}
+        placeholder={app.forum.attribute('title')}
+        label={app.translator.trans('fof-webhooks.admin.modal.name_label')}
+        help={app.translator.trans('fof-webhooks.admin.modal.name_help')}
+      />,
+      50
+    );
+
+    items.add(
+      'extraText',
+      <FormGroup
+        type="text"
+        name="extraText"
+        stream={this.extraText}
+        label={app.translator.trans('fof-webhooks.admin.modal.extra_text_label')}
+        help={app.translator.trans('fof-webhooks.admin.modal.extra_text_help')}
+      />,
+      40
+    );
+
+    items.add(
+      'maxPostContentLength',
+      <FormGroup
+        type="number"
+        min="0"
+        name="maxPostContentLength"
+        stream={this.maxPostContentLength}
+        placeholder={extractText(app.translator.trans('fof-webhooks.admin.modal.max_post_content_length_placeholder'))}
+        label={app.translator.trans('fof-webhooks.admin.modal.max_post_content_length_label')}
+        help={app.translator.trans('fof-webhooks.admin.modal.max_post_content_length_help')}
+      />,
+      30
+    );
+
+    items.add(
+      'usePlainText',
+      <FormGroup
+        type="boolean"
+        stream={this.usePlainText}
+        label={app.translator.trans('fof-webhooks.admin.modal.use_plain_text_label')}
+        help={app.translator.trans('fof-webhooks.admin.modal.use_plain_text_help')}
+      />,
+      20
+    );
+
+    if (this.tagIds().length && this.service() !== 'microsoft-teams') {
+      items.add(
+        'includeTags',
+        <FormGroup
+          type="boolean"
+          stream={this.includeTags}
+          label={app.translator.trans('fof-webhooks.admin.modal.include_tags_label')}
+          help={app.translator.trans('fof-webhooks.admin.modal.include_tags_help')}
+        />,
+        10
+      );
+    }
+
+    return items;
   }
 
   isDirty(): boolean {
@@ -300,12 +392,16 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
 
   submitData(): Record<string, unknown> {
     return {
-      extraText: this.extraText(),
+      service: this.service(),
+      url: this.url().trim(),
+      events: [...this.events()].sort(),
       groupId: Number(this.groupId()),
-      usePlainText: this.usePlainText(),
+      tagId: this.tagIds(),
       includeTags: this.includeTags(),
-      maxPostContentLength: Number(this.maxPostContentLength()) || 0,
       name: this.name(),
+      extraText: this.extraText(),
+      usePlainText: this.usePlainText(),
+      maxPostContentLength: Number(this.maxPostContentLength()) || 0,
     };
   }
 
@@ -324,31 +420,35 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
   onsubmit(e: SubmitEvent) {
     e.preventDefault();
 
-    const data = this.changedData();
-
     this.loading = true;
     this.alertAttrs = null;
 
-    this.webhook.save(data, { errorHandler: this.onerror.bind(this) }).then(() => {
-      Object.assign(this.initialData!, data);
-
-      // An event change that was ahead in the queue may have failed.
-      if (this.isDirty() || this.alertAttrs) return this.loaded();
+    this.save().then(() => {
+      // Something was changed while this was being saved.
+      if (this.isDirty()) return this.loaded();
 
       this.hide();
       m.redraw();
     }, this.loaded.bind(this));
   }
 
-  async toggleEvent(className: string, enabled: boolean) {
-    if (!this.webhook.isSavingEvents()) this.alertAttrs = null;
+  protected async save() {
+    const options = { errorHandler: this.onerror.bind(this) };
+    const data = this.changedData();
 
-    try {
-      await this.webhook.toggleEvent(className, enabled, { errorHandler: this.onerror.bind(this) });
-    } catch {
-      // Shown by `onerror()`.
+    if (this.webhook.exists) {
+      await this.webhook.save(data, options);
+    } else {
+      const { events, ...rest } = data;
+
+      this.webhook = await this.webhook.save({ service: this.service(), ...rest }, options);
+      this.attrs.oncreated?.(this.webhook);
+      Object.assign(this.initialData!, rest);
+
+      // The API creates every webhook without events.
+      if (events) await this.webhook.save({ events }, options);
     }
 
-    m.redraw();
+    Object.assign(this.initialData!, data);
   }
 }

@@ -5,8 +5,10 @@ import Stream from 'flarum/common/utils/Stream';
 
 import WebhookEditModal from '../../../src/admin/components/WebhookEditModal';
 import type Webhook from '../../../src/admin/models/Webhook';
+import type Tag from 'ext:flarum/tags/common/models/Tag';
 import {
   bootstrap,
+  change,
   input,
   invalid,
   mount,
@@ -16,6 +18,7 @@ import {
   reset,
   settle,
   STARTED,
+  tagData,
   unmount,
   webhookData,
   writes,
@@ -24,257 +27,281 @@ import {
 beforeAll(bootstrap);
 
 const animateHide = jest.fn();
-const { fields, submitData } = WebhookEditModal.prototype;
+const oncreated = jest.fn();
+const { messageFields, submitData } = WebhookEditModal.prototype;
+
+/** What the server has saved. */
+let saved: Record<string, unknown>;
+
+const api = ({ method, url, body }: any): any => {
+  if (method === 'GET') return { body: { data: url.endsWith('/tags') ? [tagData('5', 'News')] : [] } };
+
+  Object.assign(saved, body.attributes);
+  // As the API does: a new webhook has no events, whatever was sent.
+  if (!body.id) saved.events = [];
+
+  return { body: { data: webhookData(body.id ?? '9', saved) } };
+};
 
 beforeEach(() => {
   reset();
   animateHide.mockClear();
-  onRequest(({ body }) => ({ body: { data: webhookData('1', { ...body.attributes }) } }));
+  oncreated.mockClear();
+  saved = {};
+  onRequest(api);
 });
 
 afterEach(() => {
   unmount();
   jest.restoreAllMocks();
-  Object.assign(WebhookEditModal.prototype, { fields, submitData });
+  Object.assign(WebhookEditModal.prototype, { messageFields, submitData });
 });
 
-const mountModal = (webhook: Webhook) =>
-  mount(() => <WebhookEditModal webhook={webhook} state={app.modal} animateShow={() => {}} animateHide={animateHide} />);
+const mountModal = (webhook?: Webhook) =>
+  mount(() => <WebhookEditModal webhook={webhook} oncreated={oncreated} state={app.modal} animateShow={() => {}} animateHide={animateHide} />);
 
-const open = (attributes = {}): { modal: HTMLElement; webhook: Webhook } => {
-  const webhook = pushWebhook('1', attributes);
+const edit = (attributes = {}): { modal: HTMLElement; webhook: Webhook } => {
+  const webhook = pushWebhook('1', (saved = attributes));
 
   return { webhook, modal: mountModal(webhook) };
 };
 
 const field = (modal: Element, name: string) => modal.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
 const button = (modal: Element) => modal.querySelector<HTMLButtonElement>('button[type=submit]')!;
-const event = (modal: Element, group: string) => modal.querySelector<HTMLInputElement>(`.Webhook-eventGroup[aria-label="${group}"] input`)!;
-const submit = (modal: Element) => modal.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+const eventGroup = (modal: Element, group: string) => modal.querySelector(`.WebhookEditModal-eventGroup[aria-label="${group}"]`)!;
+const event = (modal: Element, group: string) => eventGroup(modal, group).querySelector<HTMLInputElement>('input')!;
+const sent = () => writes().map(({ body }) => body.attributes);
 
 const type = (element: Element, value: string) => {
   input(element, value);
   m.redraw.sync();
 };
+const click = (element: HTMLElement) => {
+  element.click();
+  m.redraw.sync();
+};
+const submit = async (modal: Element) => {
+  modal.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await settle();
+};
 
-describe('the dirty state', () => {
-  test.each([
-    ['a new webhook', {}],
-    ['a webhook with empty values', { groupId: null, name: null, extraText: null, maxPostContentLength: null }],
-  ])('nothing to save when %s is opened', (_, attributes) => {
-    expect(button(open(attributes).modal).disabled).toBe(true);
-  });
-
-  test('a change can be saved, and undoing it leaves nothing to save', () => {
-    const { modal } = open();
-
+describe('adding', () => {
+  test('saves everything in the form, including events', async () => {
+    const modal = mountModal();
+    type(field(modal, 'url'), 'https://example.invalid/new');
     type(field(modal, 'name'), 'Bot');
-    expect(button(modal).disabled).toBe(false);
+    click(event(modal, 'flarum.post'));
+    await submit(modal);
 
-    type(field(modal, 'name'), '');
-    expect(button(modal).disabled).toBe(true);
-  });
-
-  test('choosing the group it already has leaves nothing to save', () => {
-    const { modal } = open({ groupId: 1 });
-    const options = modal.querySelectorAll<HTMLButtonElement>('.Dropdown-menu button');
-
-    options[1].click();
-    m.redraw.sync();
-    expect(button(modal).disabled).toBe(false);
-
-    modal.querySelectorAll<HTMLButtonElement>('.Dropdown-menu button')[0].click();
-    m.redraw.sync();
-    expect(button(modal).disabled).toBe(true);
-  });
-});
-
-describe('saving', () => {
-  test('sends only what changed, once, and closes the modal', async () => {
-    const { modal } = open();
-    type(field(modal, 'maxPostContentLength'), '50');
-    submit(modal);
-    submit(modal);
-    await settle();
-
-    expect(writes().map(({ body }) => body.attributes)).toEqual([{ maxPostContentLength: 50 }]);
+    expect(saved).toEqual({ service: 'discord', url: 'https://example.invalid/new', name: 'Bot', events: [POSTED] });
+    expect(oncreated).toHaveBeenCalledTimes(1);
     expect(animateHide).toHaveBeenCalledTimes(1);
   });
 
-  test('a change made while saving keeps the modal open', async () => {
-    let answer!: () => void;
-    onRequest(({ body }) => new Promise((resolve) => (answer = () => resolve({ body: { data: webhookData('1', body.attributes) } }))));
-    const { modal } = open();
+  test('without events takes one request', async () => {
+    const modal = mountModal();
+    type(field(modal, 'url'), 'https://example.invalid/new');
+    await submit(modal);
+
+    expect(sent()).toEqual([{ service: 'discord', url: 'https://example.invalid/new' }]);
+  });
+
+  test('a refused URL keeps what was entered, with the reason', async () => {
+    onRequest(() => invalid('url', 'Not a webhook URL.'));
+    const modal = mountModal();
+    type(field(modal, 'url'), 'https://example.invalid/new');
+    await submit(modal);
+
+    expect(modal.querySelector('.Modal-alert')!.textContent).toContain('Not a webhook URL.');
+    expect(field(modal, 'url').value).toBe('https://example.invalid/new');
+    expect(document.activeElement).toBe(field(modal, 'url'));
+    expect(oncreated).not.toHaveBeenCalled();
+    expect(animateHide).not.toHaveBeenCalled();
+  });
+
+  test('when only its events fail to save, trying again does not add it twice', async () => {
+    onRequest((request) => (request.body.attributes.events ? { status: 500 } : api(request)));
+    const modal = mountModal();
+    type(field(modal, 'url'), 'https://example.invalid/new');
+    click(event(modal, 'flarum.post'));
+    await submit(modal);
+
+    expect(modal.querySelector('.Modal-alert')).not.toBeNull();
+    expect(event(modal, 'flarum.post').checked).toBe(true);
+    expect(oncreated).toHaveBeenCalledTimes(1);
+
+    onRequest(api);
+    await submit(modal);
+
+    expect(writes().filter(({ body }) => !body.id)).toHaveLength(1);
+    expect(saved.events).toEqual([POSTED]);
+    expect(oncreated).toHaveBeenCalledTimes(1);
+    expect(animateHide).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('editing', () => {
+  test.each([
+    ['a webhook', {}],
+    ['a webhook with empty values', { groupId: null, tagId: null, name: null, extraText: null, maxPostContentLength: null }],
+    ['a webhook whose group no longer exists', { groupId: 99 }],
+    ['a webhook whose service no longer exists', { service: 'acme' }],
+  ])('%s starts with nothing to save', (_, attributes) => {
+    expect(button(edit(attributes).modal).disabled).toBe(true);
+  });
+
+  test('undoing a change leaves nothing to save', () => {
+    const { modal } = edit({ events: [STARTED, POSTED] });
+
     type(field(modal, 'name'), 'Bot');
+    expect(button(modal).disabled).toBe(false);
+    type(field(modal, 'name'), '');
+    expect(button(modal).disabled).toBe(true);
+
+    click(event(modal, 'flarum.discussion'));
+    expect(button(modal).disabled).toBe(false);
+    click(event(modal, 'flarum.discussion'));
+    expect(button(modal).disabled).toBe(true);
+  });
+
+  test('sends only what changed, once, and closes', async () => {
+    const { modal } = edit();
+    type(field(modal, 'maxPostContentLength'), '50');
     submit(modal);
+    await submit(modal);
+
+    expect(sent()).toEqual([{ maxPostContentLength: 50 }]);
+    expect(animateHide).toHaveBeenCalledTimes(1);
+  });
+
+  test('saves nothing until submitted', async () => {
+    const { modal } = edit();
+    click(event(modal, 'flarum.post'));
+    change(field(modal, 'service'), 'slack');
     await settle();
+
+    expect(writes()).toEqual([]);
+  });
+
+  test('a webhook whose group no longer exists is shown as one for guests', () => {
+    expect(field(edit({ groupId: 99 }).modal, 'groupId').value).toBe('2');
+  });
+
+  test('a failed save keeps the form open, and the error goes once it succeeds', async () => {
+    onRequest(() => ({ status: 500 }));
+    const { modal } = edit();
+    type(field(modal, 'name'), 'Bot');
+    await submit(modal);
+
+    expect(modal.querySelector('.Modal-alert')).not.toBeNull();
+    expect(button(modal).disabled).toBe(false);
+    expect(animateHide).not.toHaveBeenCalled();
+
+    onRequest(api);
+    await submit(modal);
+
+    expect(modal.querySelector('.Modal-alert')).toBeNull();
+    expect(animateHide).toHaveBeenCalledTimes(1);
+  });
+
+  test('a change made while saving keeps the form open', async () => {
+    let answer!: () => void;
+    onRequest((request) => new Promise((resolve) => (answer = () => resolve(api(request)))));
+    const { modal } = edit();
+    type(field(modal, 'name'), 'Bot');
+    await submit(modal);
     type(field(modal, 'extraText'), 'Later');
     answer();
     await settle();
 
     expect(animateHide).not.toHaveBeenCalled();
-    expect(field(modal, 'extraText').value).toBe('Later');
-
-    submit(modal);
-    await settle();
-    expect(writes()[1].body.attributes).toEqual({ extraText: 'Later' });
-  });
-
-  test('an event that fails to save first keeps the modal open, with the reason', async () => {
-    onRequest(({ body }) => (body.attributes.events ? { status: 500 } : { body: { data: webhookData('1', body.attributes) } }));
-    const { modal, webhook } = open();
-    event(modal, 'flarum.post').click();
-    type(field(modal, 'name'), 'Bot');
-    submit(modal);
-    await settle();
-
-    expect(webhook.name()).toBe('Bot');
-    expect(animateHide).not.toHaveBeenCalled();
-    expect(modal.querySelector('.Modal-alert')).not.toBeNull();
-    expect(button(modal).disabled).toBe(true);
-  });
-
-  test('a refused value stays in its field, with the reason in the modal', async () => {
-    onRequest(() => invalid('extraText', 'Too long.'));
-    const { modal, webhook } = open();
-    type(field(modal, 'extraText'), 'Long');
-    submit(modal);
-    await settle();
-
-    expect(modal.querySelector('.Modal-alert')!.textContent).toContain('Too long.');
-    expect(field(modal, 'extraText').value).toBe('Long');
-    expect(document.activeElement).toBe(field(modal, 'extraText'));
-    expect(webhook.extraText()).toBe('');
-    expect(animateHide).not.toHaveBeenCalled();
-    expect(button(modal).disabled).toBe(false);
+    await submit(modal);
+    expect(sent()[1]).toEqual({ extraText: 'Later' });
   });
 
   test('a field another extension adds is saved', async () => {
     const secret = Stream('');
-    extend(WebhookEditModal.prototype, 'fields', (items) => {
-      items.add('secret', <input name="secret" bidi={secret} />, 35);
+    extend(WebhookEditModal.prototype, 'messageFields', (items) => {
+      items.add('secret', <input name="secret" bidi={secret} />);
     });
     extend(WebhookEditModal.prototype, 'submitData', (data) => {
       data.secret = secret();
     });
 
-    const { modal } = open();
+    const { modal } = edit();
     expect(button(modal).disabled).toBe(true);
-
     type(field(modal, 'secret'), 'abc');
-    submit(modal);
-    await settle();
+    await submit(modal);
 
-    expect(writes()[0].body.attributes).toEqual({ secret: 'abc' });
+    expect(sent()).toEqual([{ secret: 'abc' }]);
   });
-});
-
-test('a webhook whose group no longer exists is shown as sent to guests, and can be saved', async () => {
-  const { modal } = open({ groupId: 99 });
-
-  expect(modal.querySelector('.Dropdown-toggle')!.textContent).toContain('Guests');
-  expect(button(modal).disabled).toBe(true);
-
-  type(field(modal, 'name'), 'Bot');
-  submit(modal);
-  await settle();
-
-  expect(writes()[0].body.attributes).toEqual({ name: 'Bot' });
 });
 
 describe('events', () => {
   test('are grouped, including ones without a translation', () => {
-    const { modal } = open();
+    const { modal } = edit();
 
-    expect(Array.from(modal.querySelectorAll('.Webhook-eventGroup h3')).map((h3) => h3.textContent)).toEqual([
-      'acme.shop',
+    expect(Array.from(modal.querySelectorAll('.WebhookEditModal-eventGroup h4')).map((h4) => h4.textContent)).toEqual([
       'flarum.discussion',
       'flarum.post',
+      'acme.shop',
     ]);
     expect(event(modal, 'flarum.discussion').checked).toBe(true);
     expect(event(modal, 'flarum.post').checked).toBe(false);
   });
 
-  test('switching two on quickly keeps both, one request at a time', async () => {
-    const answers: (() => void)[] = [];
-    onRequest(({ body }) => new Promise((resolve) => answers.push(() => resolve({ body: { data: webhookData('1', body.attributes) } }))));
+  test('a whole group can be switched at once', () => {
+    const { modal } = edit();
+    const toggle = () => eventGroup(modal, 'flarum.post').querySelector<HTMLElement>('button')!;
 
-    const { modal, webhook } = open({ events: [] });
-    event(modal, 'flarum.discussion').click();
-    event(modal, 'flarum.post').click();
-    await settle();
-
-    expect(writes()).toHaveLength(1);
-
-    answers[0]();
-    await settle();
+    click(toggle());
     expect(event(modal, 'flarum.post').checked).toBe(true);
+    expect(event(modal, 'flarum.discussion').checked).toBe(true);
 
-    answers[1]();
-    await settle();
-
-    expect(webhook.events()).toEqual([STARTED, POSTED]);
-    expect(event(modal, 'flarum.post').checked).toBe(true);
-  });
-
-  test('a failed change is switched back', async () => {
-    onRequest(() => ({ status: 500 }));
-    const { modal } = open({ events: [] });
-    event(modal, 'flarum.post').click();
-    await settle();
-
+    click(toggle());
     expect(event(modal, 'flarum.post').checked).toBe(false);
-    expect(modal.querySelector('.Modal-alert')).not.toBeNull();
+    expect(event(modal, 'flarum.discussion').checked).toBe(true);
+  });
+});
 
-    onRequest(({ body }) => ({ body: { data: webhookData('1', body.attributes) } }));
-    event(modal, 'flarum.post').click();
+describe('tags', () => {
+  const choose = (modal: Element) => modal.querySelector<HTMLElement>('.WebhookEditModal-tags button')!.click();
+
+  test('are chosen in a modal on top, starting from the current ones', async () => {
+    const show = jest.spyOn(app.modal, 'show').mockResolvedValue();
+    const { modal } = edit({ tagId: ['5'] });
+    choose(modal);
     await settle();
 
-    expect(event(modal, 'flarum.post').checked).toBe(true);
-    expect(modal.querySelector('.Modal-alert')).toBeNull();
+    const [, attrs, stacked] = show.mock.calls[0] as unknown as [unknown, { selectedTags: Tag[]; onsubmit: (tags: Tag[]) => void }, boolean];
+    expect(stacked).toBe(true);
+    expect(attrs.selectedTags.map((tag) => tag.id())).toEqual(['5']);
+
+    attrs.onsubmit([]);
+    await submit(modal);
+    expect(sent()).toEqual([{ tagId: [] }]);
   });
 
-  test('a failed change is not sent again with the next one', async () => {
-    onRequest(({ body }) =>
-      body.attributes.events.includes(STARTED) ? { status: 500 } : { body: { data: webhookData('1', body.attributes) } }
-    );
-    const { modal, webhook } = open({ events: [] });
-    event(modal, 'flarum.discussion').click();
-    event(modal, 'flarum.post').click();
+  test('cannot be replaced when they fail to load', async () => {
+    onRequest(() => ({ status: 500 }));
+    const show = jest.spyOn(app.modal, 'show').mockResolvedValue();
+    const { modal } = edit({ tagId: ['5'] });
+    choose(modal);
     await settle();
 
-    expect(webhook.events()).toEqual([POSTED]);
-    expect(event(modal, 'flarum.discussion').checked).toBe(false);
-    expect(event(modal, 'flarum.post').checked).toBe(true);
-    expect(modal.querySelector('.Modal-alert')).not.toBeNull();
+    expect(show).not.toHaveBeenCalled();
+    expect(button(modal).disabled).toBe(true);
   });
 
-  test('changes still being saved are there when the modal is opened again', async () => {
-    const answers: (() => void)[] = [];
-    onRequest(({ body }) => new Promise((resolve) => answers.push(() => resolve({ body: { data: webhookData('1', body.attributes) } }))));
+  test('are not offered without the Tags extension', () => {
+    (flarum.extensions as any) = {};
 
-    const { modal, webhook } = open({ events: [] });
-    event(modal, 'flarum.discussion').click();
-    event(modal, 'flarum.post').click();
-    await settle();
-    unmount();
-
-    const reopened = mountModal(webhook);
-    expect(event(reopened, 'flarum.post').checked).toBe(true);
-
-    answers[0]();
-    await settle();
-    answers[1]();
-    await settle();
-
-    expect(webhook.events()).toEqual([STARTED, POSTED]);
-    expect(event(reopened, 'flarum.post').checked).toBe(true);
+    expect(edit().modal.querySelector('.WebhookEditModal-tags')).toBeNull();
   });
 });
 
 test('every field has a label', () => {
-  const { modal } = open();
-
-  modal.querySelectorAll<HTMLInputElement>('input').forEach((element) => expect(element.labels!.length).toBe(1));
-  expect(modal.querySelector(`label[for="${modal.querySelector('.Dropdown-toggle')!.id}"]`)).not.toBeNull();
+  edit({ tagId: ['5'] })
+    .modal.querySelectorAll<HTMLInputElement>('input, select')
+    .forEach((element) => expect(element.labels!.length).toBe(1));
 });

@@ -34,60 +34,91 @@ fof-webhooks:
       404: Webhook Not Found
 
   admin:
+    tabs:
+      webhooks: Webhooks
+      settings: Settings
+
+    sections:
+      webhooks:
+        label: Webhooks
+        description: Post a message to a Discord, Slack or Microsoft Teams channel when something happens on your forum.
+      troubleshooting:
+        label: Troubleshooting
+        description: Find out why a message didn't arrive.
+
+    webhooks:
+      add_button: Add webhook
+      edit_button: Edit
+      edit_a11y_label: "Edit {name}"
+      delete_button: Delete webhook
+      delete_a11y_label: "Delete {name}"
+      delete_confirm_title: Delete webhook?
+      delete_confirm_text: "{name} will stop receiving messages from your forum."
+      retry_button: Try again
+      empty_text: You don't have any webhooks yet.
+      events_text: "{count, plural, =0 {No events} one {# event} other {# events}}"
+      audience_guests_text: Public content only
+      audience_admins_text: Everything admins can see
+      any_tag_text: Any tag
+      tags_text: "{count, plural, one {# tag} other {# tags}}"
+      no_events_text: This webhook doesn't send anything yet. Edit it to choose some events.
+
+    modal:
+      add_title: Add webhook
+      edit_title: Edit webhook
+      add_button: Add webhook
+      save_button: Save changes
+
+      connection_heading: Where to send messages
+      service_label: Service
+      url_label: Webhook URL
+
+      events_heading: When to send a message
+      events_description: The webhook doesn't send anything until you turn on at least one event.
+      select_all_button: Select all
+      clear_all_button: Clear all
+
+      filters_heading: What to include
+      audience_label: Visibility
+      audience_help: Anyone in the channel can read the messages, even if they can't see the content on your forum.
+      audience_guests_option: Only what guests can see
+      audience_admins_option: Everything admins can see
+      tags_label: Tags
+      tags_help: Choose tags to only send messages about discussions that have at least one of them.
+      choose_tags_button: Choose tags
+
+      message_heading: How messages look
+      name_label: Name
+      name_help: Who the messages are from, for example the name of the bot in Discord or Slack.
+      extra_text_label: Extra text
+      extra_text_help: Added to every message.
+      max_post_content_length_label: Maximum post length
+      max_post_content_length_help: Longer posts are cut off after this many characters.
+      max_post_content_length_placeholder: No limit
+      use_plain_text_label: Send posts as plain text
+      use_plain_text_help: Removes most of the formatting from posts.
+      include_tags_label: Show the matching tags
+      include_tags_help: Says which of the tags above the discussion has.
+
     errors:
       load_failed: The webhooks could not be loaded.
-      tags_load_failed: The tags could not be loaded, so you can't change which tags a webhook is for.
-      service_not_found: 'The service "{service}" cannot be found.'
-      url_invalid: URL is not valid for selected service.
-      tag_invalid: This webhook is restricted to an invalid tag. The restriction will not apply. Make sure this is intended.
-      tag_disabled: This webhook had a tag restriction configured. The Tags extension is disabled. The restriction will not apply. Make sure this is intended.
+      delivery_failed: "The last message could not be delivered: {error}"
+      service_not_found: 'The service "{service}" cannot be found. The extension that adds it may be disabled.'
+      url_invalid: "This doesn't look like a {service} webhook URL, so nothing will be sent. Edit the webhook to correct it."
+      tag_invalid: This webhook is restricted to a tag that no longer exists. Edit it to choose other tags.
+      tag_disabled: This webhook is restricted to certain tags, but the Tags extension is disabled, so the restriction doesn't apply.
 
-    nav:
-      desc: Customizable outgoing webhooks for your forum.
     settings:
-      debug_label: Debug
-      debug_help: Add extra logs to the Flarum log file to debug issues with webhooks and/or events not working correctly.
-
-      retry_button: Try again
-
-      item:
-        service_label: Service
-        url_label: Webhook URL
-        tags_label: Tags
-        tag_any_label: Any Tag
-        edit_tooltip: Edit webhook settings
-        delete_tooltip: Delete webhook
-        delete_confirm_alert: Are you sure you want to delete this {service} webhook?
-        create_button: Create
-        edit_tags_button: Edit tags
+      debug_label: Debug logging
+      debug_help: Writes what happens to each event and webhook to the Flarum log.
 
       help:
-        disabled: This webhook is disabled because it doesn't have any events enabled.
-        general: Here you can add, edit, and remove webhooks from your forum.
-        tags: You can restrict webhooks to specific tags. If you select any tags, the webhook will only be fired if the event is triggered on a resource that has any of the selected tags.
-        url: The webhook's endpoint to be executed
+        url: The address the service gave you for its incoming webhook.
 
-      modal:
-        title: Webhook Settings
-        description: Here you modify what events the webhook is fired on.
-
-        use_plain_text_label: Reduce amount of formatting in post content
-
-        max_post_content_length_label: Maximum Post Content Length
-        max_post_content_length_help: Set a number to limit the post content in all post-related events. Change to 0 or nothing to remove limit.
-
-        extra_text_label: Extra Text
-        extra_text_help: Extra text to include in the sent webhook.
-
-        group_label: Group
-        group_help: Send resources that can be seen by this group
-
-        name_label: Name
-        name_help: The name of the webhook. This will be used for things like the Discord username, Slack bot name, etc.
-
-        events_label: Events
-
-        include_matching_tags_label: Include matching tags -- for webhooks restricted to specific tags, show which ones the event matched
+      service_help:
+        discord: "In Discord, open the channel's settings, then Integrations and Webhooks. Create a webhook and copy its URL."
+        slack: "In Slack, add an incoming webhook for the channel and copy its URL. Other services that accept Slack's format work too."
+        microsoft-teams: "In Microsoft Teams, add an Incoming Webhook connector to the channel and copy its URL."
 
       services:
         discord: Discord
@@ -97,7 +128,7 @@ fof-webhooks:
       actions:
         flarum:
           discussion:
-            title: Flarum Discussion
+            title: Discussions
 
             started: Started
             renamed: => fof-webhooks.ref.renamed
@@ -106,14 +137,14 @@ fof-webhooks:
             deleted: => fof-webhooks.ref.deleted
 
           group:
-            title: Flarum Group
+            title: Groups
 
             created: Created
             renamed: => fof-webhooks.ref.renamed
             deleted: => fof-webhooks.ref.deleted
 
           post:
-            title: Flarum Post
+            title: Posts
 
             posted: Posted
             revised: Edited
@@ -122,16 +153,16 @@ fof-webhooks:
             deleted: => fof-webhooks.ref.deleted
 
           user:
-            title: Flarum User
+            title: Users
 
             registered: Registered
             renamed: => fof-webhooks.ref.renamed
             deleted: => fof-webhooks.ref.deleted
 
           approval:
-            title: Flarum Approval
+            title: Approval
 
-            postwasapproved: Post Approved
+            postwasapproved: Post approved
 
   ref:
     deleted: Deleted

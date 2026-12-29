@@ -6,10 +6,25 @@ import Webhook from './models/Webhook';
 export default [
   new Extend.Store().add('fof-webhooks', Webhook),
 
-  new Extend.Admin().page(WebhooksPage).setting(() => ({
-    setting: 'fof-webhooks.debug',
-    type: 'boolean',
-    label: app.translator.trans('fof-webhooks.admin.settings.debug_label'),
-    help: app.translator.trans('fof-webhooks.admin.settings.debug_help'),
-  })),
+  new Extend.Admin()
+    .page(WebhooksPage)
+    .tab(() => ({
+      id: 'settings',
+      icon: 'fas fa-sliders-h',
+      label: app.translator.trans('fof-webhooks.admin.tabs.settings'),
+    }))
+    .section(() => ({
+      id: 'troubleshooting',
+      tab: 'settings',
+      icon: 'fas fa-bug',
+      label: app.translator.trans('fof-webhooks.admin.sections.troubleshooting.label'),
+      description: app.translator.trans('fof-webhooks.admin.sections.troubleshooting.description'),
+    }))
+    .setting(() => ({
+      setting: 'fof-webhooks.debug',
+      section: 'troubleshooting',
+      type: 'boolean',
+      label: app.translator.trans('fof-webhooks.admin.settings.debug_label'),
+      help: app.translator.trans('fof-webhooks.admin.settings.debug_help'),
+    })),
 ];
