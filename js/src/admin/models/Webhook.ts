@@ -1,7 +1,10 @@
 import app from 'flarum/admin/app';
 import Model from 'flarum/common/Model';
+import Group from 'flarum/common/models/Group';
 import type { ApiResponseSingle } from 'flarum/common/Store';
 import type Tag from 'ext:flarum/tags/common/models/Tag';
+
+import { findTags } from '../utils/tags';
 
 export default class Webhook extends Model {
   service = Model.attribute<string>('service');
@@ -23,12 +26,23 @@ export default class Webhook extends Model {
 
   includeTags = Model.attribute<boolean>('includeTags', Boolean);
 
+  /** How many saves and deletes haven't been answered yet. */
+  pendingRequests = 0;
+
   protected lastRequest: Promise<unknown> = Promise.resolve();
 
   tags(): Tag[] {
-    return this.tagId()
-      .map((id) => app.store.getById<Tag>('tags', id))
-      .filter((tag): tag is Tag => !!tag);
+    return findTags(this.tagId());
+  }
+
+  /**
+   * Whether it only sends what guests can see. As on the server, that goes for one whose group is
+   * gone, and any group other than guests is sent everything.
+   */
+  isPublic(): boolean {
+    const id = this.groupId();
+
+    return id === null || id === Group.GUEST_ID || !app.store.getById('groups', id);
   }
 
   save(...args: Parameters<Model['save']>): Promise<ApiResponseSingle<this>> {
@@ -44,7 +58,9 @@ export default class Webhook extends Model {
    * every attribute, so an overlapping one would put back values that have since changed.
    */
   protected enqueue<T>(request: () => Promise<T>): Promise<T> {
-    const result = this.lastRequest.then(request);
+    this.pendingRequests++;
+
+    const result = this.lastRequest.then(request).finally(() => this.pendingRequests--);
 
     this.lastRequest = result.catch(() => {});
 

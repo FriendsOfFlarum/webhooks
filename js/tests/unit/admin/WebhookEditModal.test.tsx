@@ -1,5 +1,6 @@
 import { jest } from '@jest/globals';
 import app from 'flarum/admin/app';
+import FormModal from 'flarum/common/components/FormModal';
 import { extend } from 'flarum/common/extend';
 import Stream from 'flarum/common/utils/Stream';
 
@@ -106,6 +107,18 @@ describe('adding', () => {
     expect(sent()).toEqual([{ service: 'discord', url: 'https://example.invalid/new' }]);
   });
 
+  test('submitting twice adds it once, also where core does not see to that', async () => {
+    jest.spyOn(FormModal.prototype as any, 'submitOnce').mockImplementation(function (this: any, e: any) {
+      return this.onsubmit(e);
+    });
+    const modal = mountModal();
+    type(field(modal, 'url'), 'https://example.invalid/new');
+    submit(modal);
+    await submit(modal);
+
+    expect(writes()).toHaveLength(1);
+  });
+
   test('a refused URL keeps what was entered, with the reason', async () => {
     onRequest(() => invalid('url', 'Not a webhook URL.'));
     const modal = mountModal();
@@ -183,8 +196,14 @@ describe('editing', () => {
     expect(writes()).toEqual([]);
   });
 
-  test('a webhook whose group no longer exists is shown as one for guests', () => {
-    expect(field(edit({ groupId: 99 }).modal, 'groupId').value).toBe('2');
+  test('one sent to a group that sees more than guests can be made public', async () => {
+    const { modal } = edit({ groupId: 3 });
+    expect(field(modal, 'groupId').value).toBe('admins');
+    change(field(modal, 'groupId'), 'guests');
+    m.redraw.sync();
+    await submit(modal);
+
+    expect(sent()).toEqual([{ groupId: 2 }]);
   });
 
   test('a failed save keeps the form open, and the error goes once it succeeds', async () => {
@@ -291,6 +310,16 @@ describe('tags', () => {
 
     expect(show).not.toHaveBeenCalled();
     expect(button(modal).disabled).toBe(true);
+  });
+
+  test('are not offered once the form is closed', async () => {
+    const show = jest.spyOn(app.modal, 'show').mockResolvedValue();
+    const { modal } = edit();
+    choose(modal);
+    unmount();
+    await settle();
+
+    expect(show).not.toHaveBeenCalled();
   });
 
   test('are not offered without the Tags extension', () => {

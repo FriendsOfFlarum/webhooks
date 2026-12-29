@@ -106,6 +106,37 @@ describe('a webhook', () => {
     expect(item(page).querySelector('.WebhookListItem-url')!.textContent).toBe('example.invalid/…-token');
   });
 
+  test('its URL is not given away by an error or when it is short', async () => {
+    const url = 'https://example.invalid/topic';
+    webhooks = [webhookData('1', { url, error: `HTTP 500 – Oops (${url})` })];
+    const trans = jest.spyOn(app.translator, 'trans');
+    const page = await open();
+
+    expect(item(page).querySelector('.WebhookListItem-url')!.textContent).toBe('example.invalid/…');
+    expect(trans).toHaveBeenCalledWith('fof-webhooks.admin.errors.delivery_failed', { error: 'HTTP 500 – Oops (example.invalid/…)' });
+  });
+
+  test('cannot be edited while a save is unanswered', async () => {
+    const page = await open();
+    const editButton = () => item(page).querySelector<HTMLElement>('button')!;
+    const show = jest.spyOn(app.modal, 'show').mockResolvedValue();
+    let answer!: () => void;
+    onRequest(() => new Promise((resolve) => (answer = () => resolve({ status: 500 }))));
+    const saving = app.store
+      .getById<Webhook>('fof-webhooks', '1')!
+      .save({ groupId: 1 })
+      .catch(() => {});
+    await settle();
+    editButton().click();
+    expect(show).not.toHaveBeenCalled();
+
+    answer();
+    await saving;
+    await settle();
+    editButton().click();
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
   test('its tags are shown', async () => {
     expect(item(await open(), '2').querySelector('.TagsLabel')!.textContent).toBe('News');
   });
@@ -128,7 +159,7 @@ describe('a webhook', () => {
     m.redraw.sync();
 
     ['edit', 'delete'].forEach((action) =>
-      expect(trans).toHaveBeenCalledWith(`fof-webhooks.admin.webhooks.${action}_a11y_label`, { name: expect.stringMatching(/^Bot/) })
+      expect(trans).toHaveBeenCalledWith(`fof-webhooks.admin.webhooks.${action}_a11y_label`, { name: expect.stringMatching(/^Bot .*example\.invalid/) })
     );
     item(page)
       .querySelectorAll('button')

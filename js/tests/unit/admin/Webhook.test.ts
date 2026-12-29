@@ -25,6 +25,16 @@ test('overlapping saves wait for each other, so a late response or rollback cann
   expect(webhook.url()).toBe('https://example.invalid/1');
 });
 
+test.each([
+  ['guests', 2, true],
+  ['no group', null, true],
+  ['a group that is gone', 99, true],
+  ['admins', 1, false],
+  ['any other group', 3, false],
+])('one for %s says who can see what it sends as the server decides it', (_, groupId, isPublic) => {
+  expect(pushWebhook('1', { groupId }).isPublic()).toBe(isPublic);
+});
+
 test('reads missing and numeric IDs', () => {
   expect(pushWebhook('1', { groupId: 1, tagId: null }).groupId()).toBe('1');
   expect(pushWebhook('1', { groupId: null }).groupId()).toBeNull();

@@ -16,6 +16,7 @@ import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
 import type Tag from 'ext:flarum/tags/common/models/Tag';
 
 import type Webhook from '../models/Webhook';
+import { findTags } from '../utils/tags';
 import { serviceHelp, serviceName, services, translated } from '../utils/services';
 
 const EVENT_GROUP_PRIORITIES: Record<string, number> = {
@@ -47,7 +48,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
   service!: Stream<string>;
   url!: Stream<string>;
   events!: Stream<string[]>;
-  groupId!: Stream<string>;
+  audience!: Stream<'guests' | 'admins'>;
   tagIds!: Stream<string[]>;
   includeTags!: Stream<boolean>;
   name!: Stream<string>;
@@ -63,13 +64,11 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     super.oninit(vnode);
 
     const webhook = (this.webhook = this.attrs.webhook ?? app.store.createRecord<Webhook>('fof-webhooks'));
-    const groupId = webhook.groupId();
 
     this.service = Stream(webhook.service() ?? services()[0]);
     this.url = Stream(webhook.url() ?? '');
     this.events = Stream(webhook.events());
-    // The server treats a webhook whose group no longer exists as one for guests.
-    this.groupId = Stream(groupId === Group.ADMINISTRATOR_ID ? groupId : Group.GUEST_ID);
+    this.audience = Stream(webhook.isPublic() ? 'guests' : 'admins');
     this.tagIds = Stream(webhook.tagId());
     this.includeTags = Stream(webhook.includeTags());
     this.name = Stream(webhook.name() ?? '');
@@ -95,7 +94,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
   }
 
   /**
-   * The form's groups of fields. A field added to one is saved once its value is in `submitData()`.
+   * A field added to one is saved once its value is in `submitData()`.
    */
   sections(): ItemList<Mithril.Children> {
     const items = new ItemList<Mithril.Children>();
@@ -245,16 +244,16 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     const items = new ItemList<Mithril.Children>();
 
     items.add(
-      'group',
+      'audience',
       <FormGroup
         type="select"
         name="groupId"
-        stream={this.groupId}
+        stream={this.audience}
         options={{
-          [Group.GUEST_ID]: extractText(app.translator.trans('fof-webhooks.admin.modal.audience_guests_option')),
-          [Group.ADMINISTRATOR_ID]: extractText(app.translator.trans('fof-webhooks.admin.modal.audience_admins_option')),
+          guests: extractText(app.translator.trans('fof-webhooks.admin.modal.audience_guests_option')),
+          admins: extractText(app.translator.trans('fof-webhooks.admin.modal.audience_admins_option')),
         }}
-        default={Group.GUEST_ID}
+        default="guests"
         label={app.translator.trans('fof-webhooks.admin.modal.audience_label')}
         help={app.translator.trans('fof-webhooks.admin.modal.audience_help')}
       />,
@@ -268,7 +267,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
 
   tagsField(): Mithril.Children {
     const label = extractText(app.translator.trans('fof-webhooks.admin.modal.tags_label'));
-    const tags = this.selectedTags();
+    const tags = findTags(this.tagIds());
     const count = this.tagIds().length;
     const action = extractText(app.translator.trans('fof-webhooks.admin.modal.choose_tags_button'));
 
@@ -280,7 +279,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
           <span>
             {tags.length ? tagsLabel(tags) : app.translator.trans(`fof-webhooks.admin.webhooks.${count ? 'tags' : 'any_tag'}_text`, { count })}
           </span>
-          <Button className="Button" icon="fas fa-tags" loading={this.loadingTags} onclick={this.chooseTags.bind(this)}>
+          <Button className="Button" icon="fas fa-tags" loading={this.loadingTags} disabled={this.loading} onclick={this.chooseTags.bind(this)}>
             {action}
           </Button>
         </div>
@@ -288,33 +287,32 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     );
   }
 
-  protected selectedTags(): Tag[] {
-    return this.tagIds()
-      .map((id) => app.store.getById<Tag>('tags', id))
-      .filter((tag): tag is Tag => !!tag);
-  }
-
   async chooseTags() {
+    const component = () => import('ext:flarum/tags/common/components/TagSelectionModal');
+
     this.loadingTags = true;
 
     try {
-      // Without them, the current selection would look empty and be lost on submitting.
-      await app.tagList.load(['parent']);
+      // Without the tags, the current selection would look empty and be lost on submitting.
+      await Promise.all([app.tagList.load(['parent']), component()]);
+
+      // This form was closed, or submitted, in the meantime.
+      if (!this.element.isConnected || this.loading) return;
 
       await app.modal.show(
-        () => import('ext:flarum/tags/common/components/TagSelectionModal'),
+        component,
         {
-          selectedTags: this.selectedTags(),
+          selectedTags: findTags(this.tagIds()),
           onsubmit: (tags: Tag[]) => this.tagIds(tags.map((tag) => tag.id()!)),
         },
         true
       );
     } catch {
       // Shown by core's alert.
+    } finally {
+      this.loadingTags = false;
+      m.redraw();
     }
-
-    this.loadingTags = false;
-    m.redraw();
   }
 
   messageFields(): ItemList<Mithril.Children> {
@@ -395,7 +393,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
       service: this.service(),
       url: this.url().trim(),
       events: [...this.events()].sort(),
-      groupId: Number(this.groupId()),
+      groupId: Number(this.audience() === 'admins' ? Group.ADMINISTRATOR_ID : Group.GUEST_ID),
       tagId: this.tagIds(),
       includeTags: this.includeTags(),
       name: this.name(),
@@ -420,11 +418,13 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
   onsubmit(e: SubmitEvent) {
     e.preventDefault();
 
+    // `FormModal` only sees to this from Flarum 2.1.1, and a second one would add the webhook twice.
+    if (this.loading) return;
+
     this.loading = true;
     this.alertAttrs = null;
 
     this.save().then(() => {
-      // Something was changed while this was being saved.
       if (this.isDirty()) return this.loaded();
 
       this.hide();

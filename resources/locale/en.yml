@@ -36,11 +36,11 @@ fof-webhooks:
   admin:
     tabs:
       webhooks: Webhooks
-      settings: Settings
+      settings: => core.ref.settings
 
     sections:
       webhooks:
-        label: Webhooks
+        label: => fof-webhooks.admin.tabs.webhooks
         description: Post a message to a Discord, Slack or Microsoft Teams channel when something happens on your forum.
       troubleshooting:
         label: Troubleshooting
@@ -48,7 +48,7 @@ fof-webhooks:
 
     webhooks:
       add_button: Add webhook
-      edit_button: Edit
+      edit_button: => core.ref.edit
       edit_a11y_label: "Edit {name}"
       delete_button: Delete webhook
       delete_a11y_label: "Delete {name}"
@@ -64,10 +64,10 @@ fof-webhooks:
       no_events_text: This webhook doesn't send anything yet. Edit it to choose some events.
 
     modal:
-      add_title: Add webhook
+      add_title: => fof-webhooks.admin.webhooks.add_button
       edit_title: Edit webhook
-      add_button: Add webhook
-      save_button: Save changes
+      add_button: => fof-webhooks.admin.webhooks.add_button
+      save_button: => core.ref.save_changes
 
       connection_heading: Where to send messages
       service_label: Service
@@ -82,9 +82,9 @@ fof-webhooks:
       audience_label: Visibility
       audience_help: Anyone in the channel can read the messages, even if they can't see the content on your forum.
       audience_guests_option: Only what guests can see
-      audience_admins_option: Everything admins can see
+      audience_admins_option: => fof-webhooks.admin.webhooks.audience_admins_text
       tags_label: Tags
-      tags_help: Choose tags to only send messages about discussions that have at least one of them.
+      tags_help: Only send messages about discussions and posts with at least one of these tags. Users and groups have no tags, so their events are always sent.
       choose_tags_button: Choose tags
 
       message_heading: How messages look
@@ -93,12 +93,12 @@ fof-webhooks:
       extra_text_label: Extra text
       extra_text_help: Added to every message.
       max_post_content_length_label: Maximum post length
-      max_post_content_length_help: Longer posts are cut off after this many characters.
+      max_post_content_length_help: Longer posts are cut off after this many characters. Accented and non-Latin ones count as two or more.
       max_post_content_length_placeholder: No limit
       use_plain_text_label: Send posts as plain text
       use_plain_text_help: Removes most of the formatting from posts.
-      include_tags_label: Show the matching tags
-      include_tags_help: Says which of the tags above the discussion has.
+      include_tags_label: Show the chosen tags
+      include_tags_help: Lists the tags chosen above in every message, whichever of them the discussion has.
 
     errors:
       load_failed: The webhooks could not be loaded.
@@ -163,6 +163,9 @@ fof-webhooks:
             title: Approval
 
             postwasapproved: Post approved
+
+        other:
+          title: Other events
 
   ref:
     deleted: Deleted

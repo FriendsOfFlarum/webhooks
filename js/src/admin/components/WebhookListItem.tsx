@@ -6,7 +6,6 @@ import Alert from 'flarum/common/components/Alert';
 import Button from 'flarum/common/components/Button';
 import Icon from 'flarum/common/components/Icon';
 import Tooltip from 'flarum/common/components/Tooltip';
-import Group from 'flarum/common/models/Group';
 import classList from 'flarum/common/utils/classList';
 import extractText from 'flarum/common/utils/extractText';
 import ItemList from 'flarum/common/utils/ItemList';
@@ -15,7 +14,13 @@ import type RequestError from 'flarum/common/utils/RequestError';
 import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
 
 import type Webhook from '../models/Webhook';
-import { serviceIcon, serviceName, services } from '../utils/services';
+import { serviceName, services } from '../utils/services';
+
+const SERVICE_ICONS: Record<string, string> = {
+  discord: 'fab fa-discord',
+  slack: 'fab fa-slack',
+  'microsoft-teams': 'fab fa-microsoft',
+};
 
 export interface WebhookListItemAttrs extends ComponentAttrs {
   webhook: Webhook;
@@ -31,7 +36,7 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
     return (
       <li className={classList('WebhookListItem', { 'WebhookListItem--paused': !webhook.events().length })} data-webhook-id={webhook.id()}>
         <span className="WebhookListItem-icon">
-          <Icon name={serviceIcon(webhook.service())} />
+          <Icon name={this.icon()} />
         </span>
         <div className="WebhookListItem-main">
           <h4 className="WebhookListItem-name">{this.title()}</h4>
@@ -46,11 +51,22 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
     );
   }
 
+  icon(): string {
+    return SERVICE_ICONS[this.attrs.webhook.service()] ?? 'fas fa-link';
+  }
+
   title(): string {
     const { webhook } = this.attrs;
     const service = serviceName(webhook.service());
 
     return webhook.name() ? `${webhook.name()} (${service})` : service;
+  }
+
+  /**
+   * Tells it apart from others with the same title, for labels read or shown on their own.
+   */
+  fullTitle(): string {
+    return `${this.title()}, ${this.shortUrl()}`;
   }
 
   /**
@@ -63,7 +79,9 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
       const { host, pathname, search } = new URL(url);
       const path = pathname + search;
 
-      return path.length > 12 ? `${host}/…${path.slice(-6)}` : host + path;
+      if (path === '/') return host;
+
+      return `${host}/…${path.length > 12 ? path.slice(-6) : ''}`;
     } catch {
       return url;
     }
@@ -81,10 +99,7 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
 
     items.add(
       'audience',
-      this.info(
-        'fas fa-eye',
-        app.translator.trans(`fof-webhooks.admin.webhooks.audience_${webhook.groupId() === Group.ADMINISTRATOR_ID ? 'admins' : 'guests'}_text`)
-      ),
+      this.info('fas fa-eye', app.translator.trans(`fof-webhooks.admin.webhooks.audience_${webhook.isPublic() ? 'guests' : 'admins'}_text`)),
       20
     );
 
@@ -104,17 +119,18 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
 
   tagsText(): Mithril.Children {
     const { webhook, tagsLoaded } = this.attrs;
+    const tags = webhook.tags();
     const count = webhook.tagId().length;
 
     if (!count) return app.translator.trans('fof-webhooks.admin.webhooks.any_tag_text');
-    if (tagsLoaded && webhook.tags().length) return tagsLabel(webhook.tags());
+    if (tags.length && (tagsLoaded || tags.length === count)) return tagsLabel(tags);
 
     return app.translator.trans('fof-webhooks.admin.webhooks.tags_text', { count });
   }
 
   actionItems(): ItemList<Mithril.Children> {
     const items = new ItemList<Mithril.Children>();
-    const name = this.title();
+    const name = this.fullTitle();
     const deleteLabel = app.translator.trans('fof-webhooks.admin.webhooks.delete_button');
 
     items.add(
@@ -123,6 +139,8 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
         className="Button"
         icon="fas fa-pencil-alt"
         disabled={this.deleting}
+        // Until it is answered, the webhook holds values the server may yet refuse.
+        loading={!this.deleting && this.attrs.webhook.pendingRequests > 0}
         aria-label={extractText(app.translator.trans('fof-webhooks.admin.webhooks.edit_a11y_label', { name }))}
         onclick={this.edit.bind(this)}
       >
@@ -161,7 +179,9 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
     }
 
     if (webhook.error()) {
-      add('deliveryError', 'error', app.translator.trans('fof-webhooks.admin.errors.delivery_failed', { error: webhook.error() }), 20);
+      const error = webhook.error()!.split(webhook.url()).join(this.shortUrl());
+
+      add('deliveryError', 'error', app.translator.trans('fof-webhooks.admin.errors.delivery_failed', { error }), 20);
     }
 
     if (!services().includes(service)) {
@@ -186,7 +206,7 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
 
     const confirmed = await app.confirm({
       title: app.translator.trans('fof-webhooks.admin.webhooks.delete_confirm_title'),
-      message: app.translator.trans('fof-webhooks.admin.webhooks.delete_confirm_text', { name: this.title() }),
+      message: app.translator.trans('fof-webhooks.admin.webhooks.delete_confirm_text', { name: this.fullTitle() }),
       confirmText: app.translator.trans('fof-webhooks.admin.webhooks.delete_button'),
       danger: true,
     });
