@@ -11,6 +11,7 @@
 
 namespace FoF\Webhooks\Jobs;
 
+use Carbon\Carbon;
 use Flarum\Queue\AbstractJob;
 use Flarum\Settings\SettingsRepositoryInterface;
 use FoF\Webhooks\Action;
@@ -66,6 +67,7 @@ class HandleEvent extends AbstractJob
     public function handle(): void
     {
         $deliveries = resolve(Deliveries::class);
+        $this->event->occurredAt ??= $this->job?->payload()['createdAt'] ?? Carbon::now()->getTimestamp();
 
         if ($this->webhookId === null) {
             $deliveries->queue($this->name, $this->event, $deliveries->subscribers($this->name), $this->audience);
@@ -127,6 +129,10 @@ class HandleEvent extends AbstractJob
             $response->setAuthor(null);
         }
 
+        if (!$response->timestamp) {
+            $response->setTimestamp(Carbon::createFromTimestamp($this->event->occurredAt));
+        }
+
         $response->deliveryId = $this->deliveryId;
         $adapter->handle($webhook, $response->withWebhook($webhook));
     }
@@ -173,6 +179,7 @@ class HandleEvent extends AbstractJob
             // Queued by version 2.0. Also reads what it had in turn from the version before it.
             \Opis\Closure\init(null, true);
             $event = new EventSnapshot(\Opis\Closure\unserialize($event));
+            $event->occurredAt = null;
         }
 
         $this->name = $values['name'];

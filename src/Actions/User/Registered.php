@@ -26,9 +26,7 @@ class Registered extends Action
             ->setTitle(
                 $this->translate('user.registered')
             )
-            ->setUrl('user', [
-                'username' => $event->user->username,
-            ])
+            ->setUserURL($event->user)
             ->setAuthor($event->user)
             ->setColor('4b7bec')
             ->setTimestamp($event->user->joined_at);

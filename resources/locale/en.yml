@@ -32,6 +32,9 @@ fof-webhooks:
   adapters:
     errors:
       404: Webhook Not Found
+    labels:
+      tags: Tags
+      view: View
 
   admin:
     tabs:

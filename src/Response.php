@@ -12,6 +12,8 @@
 namespace FoF\Webhooks;
 
 use Carbon\Carbon;
+use DateTimeInterface;
+use Flarum\Http\SlugManager;
 use Flarum\Http\UrlGenerator;
 use Flarum\User\User;
 use FoF\Webhooks\Models\Webhook;
@@ -28,6 +30,7 @@ class Response
 
     public ?string $tags = null;
 
+    /** ISO 8601. When it isn't set, that of the event. */
     public ?string $timestamp = null;
 
     public ?User $author = null;
@@ -38,9 +41,6 @@ class Response
     public object $event;
 
     protected ?Webhook $webhook = null;
-
-    /** @var string[]|null */
-    protected ?array $tagNames = null;
 
     public function __construct(protected UrlGenerator $urlGenerator)
     {
@@ -73,6 +73,13 @@ class Response
         return $this;
     }
 
+    public function setUserURL(User $user): self
+    {
+        $this->url = $this->userUrl($user);
+
+        return $this;
+    }
+
     public function setDescription(?string $description): self
     {
         $this->description = $description;
@@ -94,16 +101,16 @@ class Response
         return $this;
     }
 
-    public function setTimestamp(?string $timestamp): self
+    public function setTimestamp(DateTimeInterface|string|null $timestamp): self
     {
-        $this->timestamp = $timestamp ?: Carbon::now();
+        $this->timestamp = $timestamp ? Carbon::parse($timestamp)->toIso8601String() : null;
 
         return $this;
     }
 
     public function getColor(): float|int|null
     {
-        return $this->color ? hexdec(substr($this->color, 1)) : null;
+        return $this->color ? hexdec(ltrim($this->color, '#')) : null;
     }
 
     public static function build(object $event): self
@@ -113,9 +120,14 @@ class Response
 
     public function getAuthorUrl(): ?string
     {
-        return $this->author?->exists ? $this->urlGenerator->to('forum')->route('user', [
-            'username' => $this->author->username,
-        ]) : null;
+        return $this->author?->exists ? $this->userUrl($this->author) : null;
+    }
+
+    protected function userUrl(User $user): string
+    {
+        return $this->urlGenerator->to('forum')->route('user', [
+            'username' => resolve(SlugManager::class)->forResource(User::class)->toSlug($user),
+        ]);
     }
 
     public function getExtraText(): ?string
@@ -128,9 +140,12 @@ class Response
         return $this->webhook->include_tags && $this->getTags();
     }
 
+    /**
+     * @return string[] The names of the webhook's tags that the discussion has
+     */
     public function getTags(): ?array
     {
-        return $this->tagNames ??= $this->webhook->appliedTags();
+        return resolve(Audience::class)->tagNames($this->webhook, $this->event);
     }
 
     public function getWebhookName(): ?string
@@ -148,7 +163,6 @@ class Response
     protected function setWebhook(Webhook $webhook): void
     {
         $this->webhook = $webhook;
-        $this->tagNames = null;
     }
 
     public function __toString()

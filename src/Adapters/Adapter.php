@@ -15,7 +15,7 @@ use Carbon\Carbon;
 use Flarum\Foundation\Config;
 use Flarum\Foundation\ErrorHandling\LogReporter;
 use Flarum\Foundation\ErrorHandling\Reporter;
-use Flarum\Http\UrlGenerator;
+use Flarum\Forum\Branding\Branding;
 use Flarum\Settings\SettingsRepositoryInterface;
 use FoF\Webhooks\Listener\TriggerListener;
 use FoF\Webhooks\Models\Webhook;
@@ -176,7 +176,9 @@ abstract class Adapter
     protected function request(string $url, array $json): ResponseInterface
     {
         $response = $this->client->request('POST', $url, [
-            'json'            => mb_convert_encoding($json, 'UTF-8', 'auto'),
+            // Broken characters, from another extension for example, mustn't stop the message.
+            'body'            => json_encode($json, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE),
+            'headers'         => ['Content-Type' => 'application/json'],
             'allow_redirects' => false,
         ]);
 
@@ -205,11 +207,14 @@ abstract class Adapter
      */
     protected function getAvatarUrl(): ?string
     {
-        $faviconPath = $this->settings->get('favicon_path');
-        $logoPath = $this->settings->get('logo_path');
-        $path = $faviconPath ?: $logoPath;
+        $branding = resolve(Branding::class);
 
-        return isset($path) ? resolve(UrlGenerator::class)->to('forum')->path("assets/$path") : null;
+        return $branding->faviconUrl() ?? $branding->logoUrl();
+    }
+
+    protected function label(string $name): string
+    {
+        return resolve('translator')->trans("fof-webhooks.adapters.labels.$name");
     }
 
     /**

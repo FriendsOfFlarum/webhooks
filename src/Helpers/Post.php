@@ -44,14 +44,8 @@ class Post
 
         $maxLength = $webhook->max_post_content_length;
 
-        if ($maxLength) {
-            $origLen = strlen($content);
-
-            $content = trim(substr($content, 0, $maxLength));
-
-            if ($origLen > $maxLength + 1) {
-                $content .= '...';
-            }
+        if ($maxLength && mb_strlen($content) > $maxLength) {
+            $content = trim(Text::cut($content, $maxLength)).'...';
         }
 
         return $content;

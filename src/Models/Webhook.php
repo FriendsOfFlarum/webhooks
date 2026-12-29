@@ -12,10 +12,7 @@
 namespace FoF\Webhooks\Models;
 
 use Flarum\Database\AbstractModel;
-use Flarum\Extension\ExtensionManager;
 use Flarum\Group\Group;
-use Flarum\Tags\Tag;
-use Flarum\User\Guest;
 use FoF\Webhooks\Adapters\Adapters;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Stringable;
@@ -32,7 +29,6 @@ use Throwable;
  * @property string      $extra_text
  * @property string|null $name
  * @property Group|null  $group
- * @property Tag|null    $tag
  * @property bool        $use_plain_text
  * @property bool        $include_tags
  * @property ?int        $max_post_content_length
@@ -117,19 +113,6 @@ class Webhook extends AbstractModel
     public function group(): BelongsTo
     {
         return $this->belongsTo(Group::class);
-    }
-
-    public function appliedTags(): array
-    {
-        if (!resolve(ExtensionManager::class)->isEnabled('flarum-tags')) {
-            return [];
-        }
-
-        return Tag::query()
-            ->whereIn('id', $this->tag_id)
-            ->when($this->asGuest(), fn ($query) => $query->whereVisibleTo(new Guest()))
-            ->pluck('name')
-            ->toArray();
     }
 
     public function getIncludeTags(): bool

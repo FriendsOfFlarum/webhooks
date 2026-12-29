@@ -18,12 +18,14 @@ use Flarum\Group\Event\Deleted as GroupDeleted;
 use Flarum\Group\Group;
 use Flarum\Post\Event\Deleted as PostDeleted;
 use Flarum\Post\Post;
+use Flarum\Tags\Tag;
 use Flarum\User\Event\Deleted as UserDeleted;
 use Flarum\User\Guest;
 use Flarum\User\User;
 use FoF\Webhooks\Models\Webhook;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 use WeakMap;
 
 /**
@@ -47,10 +49,16 @@ class Audience
      */
     protected WeakMap $unannounced;
 
+    /**
+     * @var WeakMap<Model, array<string, array<int, string>>> The names of the subject's tags by ID, for "guests" and "admins".
+     */
+    protected WeakMap $tagNames;
+
     public function __construct(protected ExtensionManager $extensions)
     {
         $this->answers = new WeakMap();
         $this->unannounced = new WeakMap();
+        $this->tagNames = new WeakMap();
     }
 
     public function includes(Webhook $webhook, Discussion|Post|User|Group $subject): bool
@@ -85,6 +93,47 @@ class Audience
         }
 
         return (bool) array_intersect($webhook->tag_id, $answers['tags']);
+    }
+
+    /**
+     * Which of the webhook's tags the subject of the event has, or had when it was deleted.
+     *
+     * @return string[]
+     */
+    public function tagNames(Webhook $webhook, object $event): array
+    {
+        $subject = $this->subject($event);
+
+        if (!$subject || !$webhook->tag_id) {
+            return [];
+        }
+
+        $audience = $webhook->asGuest() ? 'guests' : 'admins';
+        $names = $this->tagNames[$subject] ?? [];
+        $names[$audience] ??= $this->findTagNames($subject, $webhook->asGuest());
+        // On the sync queue, jobs for several webhooks share the event.
+        $this->tagNames[$subject] = $names;
+
+        return array_values(Arr::only($names[$audience], array_intersect(array_keys($names[$audience]), $webhook->tag_id)));
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function findTagNames(Discussion|Post|User|Group $subject, bool $forGuests): array
+    {
+        $ids = $this->answers[$subject]['tags'] ?? $this->tagIds($subject);
+
+        if (!$ids || !$this->extensions->isEnabled('flarum-tags')) {
+            return [];
+        }
+
+        return Tag::query()
+            ->whereKey($ids)
+            ->when($forGuests, fn ($query) => $query->whereVisibleTo(new Guest()))
+            ->orderBy('id')
+            ->pluck('name', 'id')
+            ->all();
     }
 
     public function isVisibleToGuests(Discussion|Post|User|Group $subject): bool

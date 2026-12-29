@@ -11,6 +11,7 @@
 
 namespace FoF\Webhooks\Adapters\Slack;
 
+use FoF\Webhooks\Helpers\Text;
 use FoF\Webhooks\Response;
 
 class Adapter extends \FoF\Webhooks\Adapters\Adapter
@@ -37,7 +38,7 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
     {
         $this->request($url, [
             'username'    => $this->getTitle($response),
-            'avatar_url'  => $this->getAvatarUrl(),
+            'icon_url'    => $this->getAvatarUrl(),
             'text'        => $response->getExtraText(),
             'attachments' => [
                 $this->toArray($response),
@@ -52,29 +53,43 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
      */
     public function toArray(Response $response): array
     {
+        $author = $response->author?->exists ? $response->author->display_name : null;
+        $summary = ($response->description ?? '') === '' ? $response->title : $response->description;
+
         $data = [
-            'fallback'   => $response->description.($response->author?->exists ? ' - '.$response->author->display_name : ''),
-            'color'      => $response->color,
-            'title'      => $response->title,
+            'fallback'   => $this->escape(implode(' - ', array_filter([$summary, $author], fn (?string $part) => $part !== null))),
+            'color'      => $response->color ? sprintf('#%06x', $response->getColor()) : null,
+            'title'      => $this->escape($response->title),
             'title_link' => $response->url,
-            'text'       => $response->description,
-            'footer'     => $this->settings->get('forum_title'),
+            'text'       => $this->escape($response->description),
+            'footer'     => $this->escape(Text::limit($this->settings->get('forum_title') ?? '', 300)),
             'fields'     => $response->getIncludeTags() ? [
                 [
-                    'title' => 'Tags',
-                    'value' => implode(', ', $response->getTags()),
+                    // Slack escapes this one itself.
+                    'title' => $this->label('tags'),
+                    'value' => $this->escape(implode(', ', $response->getTags())),
                     'short' => false,
                 ],
             ] : null,
         ];
 
-        if ($response->author?->exists) {
-            $data['author_name'] = $response->author->display_name;
+        if ($author !== null) {
+            $data['author_name'] = $this->escape($author);
             $data['author_link'] = $response->getAuthorUrl();
             $data['author_icon'] = $response->author->avatar_url;
         }
 
         return $data;
+    }
+
+    /**
+     * Without this, members could write mentions and links with other addresses than they show.
+     *
+     * @link https://docs.slack.dev/messaging/formatting-message-text/#escaping
+     */
+    protected function escape(?string $text): ?string
+    {
+        return $text === null ? null : str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], $text);
     }
 
     /**

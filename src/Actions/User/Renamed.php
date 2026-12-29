@@ -11,7 +11,6 @@
 
 namespace FoF\Webhooks\Actions\User;
 
-use Carbon\Carbon;
 use FoF\Webhooks\Response;
 
 /**
@@ -27,12 +26,9 @@ class Renamed extends Action
             ->setTitle(
                 $this->translate('user.renamed.title', $event->oldUsername)
             )
-            ->setURL('user', [
-                'username' => $event->user->username,
-            ])
+            ->setUserURL($event->user)
             ->setDescription($this->translate('user.renamed.description', $event->user->username))
             ->setAuthor($this->actor($webhook, $event))
-            ->setColor('4b7bec')
-            ->setTimestamp(Carbon::now());
+            ->setColor('4b7bec');
     }
 }

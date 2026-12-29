@@ -80,7 +80,7 @@ class EventDeliveryTest extends WebhooksTestCase
         return [
             'discord' => ['discord', 'https://discord.com/api/webhooks/1/token'],
             'slack'   => ['slack', 'https://webhooks.test/slack'],
-            'teams'   => ['microsoft-teams', 'https://example.webhook.office.com/webhookb2/a@b/IncomingWebhook/c/d'],
+            'teams'   => ['microsoft-teams', 'https://a.1.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/b/triggers/manual/paths/invoke?sig=c'],
         ];
     }
 

@@ -341,10 +341,10 @@ class AudienceTest extends WebhooksTestCase
         $this->webhook('guest-tagged', Group::GUEST_ID, $attributes);
         $this->webhook('guest-restricted', Group::GUEST_ID, ['include_tags' => 1, 'tag_id' => json_encode([self::RESTRICTED_TAG])]);
 
-        $this->api('PATCH', '/groups/10', 'groups', ['nameSingular' => 'A', 'namePlural' => 'As']);
+        $this->api('PATCH', '/discussions/1', 'discussions', ['title' => 'Better topic']);
 
         $this->assertSame('Public tag', $this->attachment('guest-tagged')['fields'][0]['value']);
-        $this->assertNull($this->attachment('guest-restricted')['fields']);
+        $this->assertSame([], $this->payloads('guest-restricted'));
     }
 
     #[Test]

@@ -11,6 +11,7 @@
 
 namespace FoF\Webhooks\Snapshots;
 
+use Carbon\Carbon;
 use Illuminate\Support\Str;
 
 /**
@@ -20,6 +21,10 @@ use Illuminate\Support\Str;
 class EventSnapshot
 {
     public readonly string $id;
+
+    /** A Unix time. Null for what earlier versions queued. */
+    public ?int $occurredAt = null;
+
     protected mixed $event;
 
     /** @var ModelSnapshot[] */
@@ -28,6 +33,7 @@ class EventSnapshot
     public function __construct(object $event)
     {
         $this->id = (string) Str::uuid();
+        $this->occurredAt = Carbon::now()->getTimestamp();
         $capture = new Capture();
         $this->event = $capture->value($event);
         $this->reloaded = $capture->reloaded();

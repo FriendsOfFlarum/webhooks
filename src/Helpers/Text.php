@@ -1,0 +1,32 @@
+<?php
+
+/*
+ * This file is part of fof/webhooks.
+ *
+ * Copyright (c) FriendsOfFlarum.
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace FoF\Webhooks\Helpers;
+
+class Text
+{
+    /**
+     * Cuts text to a number of characters, without splitting accents or joined emoji from what they belong to.
+     */
+    public static function cut(string $text, int $length): string
+    {
+        // One cluster can be longer than that by itself.
+        return grapheme_extract($text, $length, GRAPHEME_EXTR_MAXCHARS) ?: mb_substr($text, 0, $length);
+    }
+
+    /**
+     * Cuts text that is too long, with an ellipsis that counts towards the limit.
+     */
+    public static function limit(string $text, int $limit): string
+    {
+        return mb_strlen($text) > $limit ? rtrim(static::cut($text, $limit - 1)).'…' : $text;
+    }
+}

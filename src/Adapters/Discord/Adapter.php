@@ -11,8 +11,8 @@
 
 namespace FoF\Webhooks\Adapters\Discord;
 
+use FoF\Webhooks\Helpers\Text;
 use FoF\Webhooks\Response;
-use Illuminate\Support\Str;
 
 class Adapter extends \FoF\Webhooks\Adapters\Adapter
 {
@@ -34,9 +34,11 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
     public function send(string $url, Response $response): void
     {
         $this->request($url, [
-            'username'   => Str::limit($this->getTitle($response), 32),
-            'content'    => $response->getExtraText(),
-            'embeds'     => [
+            'username'         => Text::limit($this->getTitle($response), 80),
+            'content'          => $response->getExtraText(),
+            // The content is only what the admin entered.
+            'allowed_mentions' => ['parse' => $response->getExtraText() ? ['everyone', 'roles', 'users'] : []],
+            'embeds'           => [
                 $this->toArray($response),
             ],
         ]);
@@ -50,19 +52,19 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
     public function toArray(Response $response): array
     {
         return [
-            'title'       => substr($response->title, 0, 256),
+            'title'       => Text::limit($response->title ?? '', 256),
             'url'         => $response->url,
-            'description' => $response->description ? substr($response->description, 0, 2048) : null,
+            'description' => ($response->description ?? '') !== '' ? Text::limit($response->description, 4096) : null,
             'author'      => $response->author?->exists ? [
-                'name'     => substr($response->author->display_name, 0, 256),
+                'name'     => Text::limit($response->author->display_name, 256),
                 'url'      => $response->getAuthorUrl(),
                 'icon_url' => $response->author->avatar_url,
             ] : null,
             'color'         => $response->getColor(),
             'fields'        => $response->getIncludeTags() ? [
                 [
-                    'name'    => 'Tags',
-                    'value'   => implode(', ', $response->getTags()),
+                    'name'    => $this->label('tags'),
+                    'value'   => Text::limit(implode(', ', $response->getTags()), 1024),
                 ],
             ] : null,
             'timestamp' => $response->timestamp,

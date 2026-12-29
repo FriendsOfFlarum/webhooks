@@ -39,7 +39,9 @@ class Approved extends Posted
                 ->setTitle(
                     $this->translate('post.approved', $event->post->discussion->title)
                 )
-                ->setDescription(null);
+                ->setDescription(null)
+                // That of the approval.
+                ->setTimestamp(null);
         } else {
             // Send the 'new post' message
             $response->setAuthor($event->post->user);
