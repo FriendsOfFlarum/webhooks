@@ -36,8 +36,9 @@ class Deleted extends Action
                 ],
                 '/'.$event->post->number
             )
-            ->setDescription(Post::getContent($event->post, $webhook))
-            ->setAuthor($event->actor)
+            // Guests can no longer read a deleted post, so its text isn't published again.
+            ->setDescription($webhook->asGuest() ? null : Post::getContent($event->post, $webhook))
+            ->setAuthor($this->actor($webhook, $event))
             ->setColor('26de81')
             ->setTimestamp(Carbon::now());
     }

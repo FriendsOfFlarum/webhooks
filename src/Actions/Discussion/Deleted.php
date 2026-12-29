@@ -27,7 +27,7 @@ class Deleted extends Action
             ->setTitle(
                 $this->translate('discussion.deleted', $event->discussion->title)
             )
-            ->setAuthor($event->actor)
+            ->setAuthor($this->actor($webhook, $event))
             ->setColor('fed330')
             ->setTimestamp(Carbon::now());
     }

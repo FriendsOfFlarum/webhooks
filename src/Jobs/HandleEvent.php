@@ -13,6 +13,7 @@ namespace FoF\Webhooks\Jobs;
 
 use FoF\Webhooks\Action;
 use FoF\Webhooks\Adapters;
+use FoF\Webhooks\Audience;
 use FoF\Webhooks\Listener\TriggerListener;
 use FoF\Webhooks\Models\Webhook;
 use Illuminate\Bus\Queueable;
@@ -23,12 +24,18 @@ use JsonException;
 use ReflectionException;
 use RuntimeException;
 
+/**
+ * @phpstan-import-type Answers from Audience
+ */
 class HandleEvent implements ShouldQueue
 {
     use Queueable;
     use SerializesModels;
 
-    public function __construct(protected string $name, protected object $event)
+    /**
+     * @param Answers|null $audience
+     */
+    public function __construct(protected string $name, protected object $event, protected ?array $audience = null)
     {
         // Make the unserializer compatible with v3 data to continue working with queued jobs created before the upgrade.
         \Opis\Closure\init(null, true);
@@ -49,6 +56,8 @@ class HandleEvent implements ShouldQueue
         /** @var Action $action */
         $action = resolve($clazz);
 
+        resolve(Audience::class)->import($this->event, $this->audience);
+
         TriggerListener::debug("{$this->name}: handling with $clazz");
 
         $this->send($this->name, $action);
@@ -63,7 +72,8 @@ class HandleEvent implements ShouldQueue
      */
     private function send(string $event_name, Action $action): void
     {
-        $webhooks = Webhook::all();
+        $webhooks = Webhook::query()->with('group')->get();
+        $visibleAuthors = [];
 
         foreach ($webhooks as $webhook) {
             /**
@@ -91,6 +101,14 @@ class HandleEvent implements ShouldQueue
                     continue;
                 }
 
+                if ($webhook->asGuest() && $response->author) {
+                    $visibleAuthors[$response->author->id] ??= resolve(Audience::class)->isVisibleToGuests($response->author);
+
+                    if (!$visibleAuthors[$response->author->id]) {
+                        $response->setAuthor(null);
+                    }
+                }
+
                 $adapter->handle($webhook, $response->withWebhook($webhook));
             } else {
                 TriggerListener::debug("{$this->name}: webhook $webhook->id --> no response");
@@ -101,8 +119,9 @@ class HandleEvent implements ShouldQueue
     public function __serialize(): array
     {
         return [
-            'name'  => $this->name,
-            'event' => \Opis\Closure\serialize($this->event),
+            'name'     => $this->name,
+            'event'    => \Opis\Closure\serialize($this->event),
+            'audience' => $this->audience,
         ];
     }
 
@@ -110,5 +129,6 @@ class HandleEvent implements ShouldQueue
     {
         $this->name = Arr::get($values, 'name');
         $this->event = \Opis\Closure\unserialize(Arr::get($values, 'event'), null);
+        $this->audience = Arr::get($values, 'audience');
     }
 }

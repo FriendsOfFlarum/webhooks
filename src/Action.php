@@ -12,6 +12,7 @@
 namespace FoF\Webhooks;
 
 use Flarum\Http\UrlGenerator;
+use Flarum\User\User;
 use FoF\Webhooks\Models\Webhook;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -23,7 +24,7 @@ abstract class Action
     /**
      * The event class string handled by this action.
      *
-     * @var class-string<T>
+     * @var class-string<T>|''
      */
     public const EVENT = '';
 
@@ -54,6 +55,16 @@ abstract class Action
     public function ignore(Webhook $webhook, $event): bool
     {
         return false;
+    }
+
+    /**
+     * The acting user, or null for Guests webhooks. For events whose actor the forum doesn't show to everyone.
+     *
+     * @param T $event
+     */
+    protected function actor(Webhook $webhook, $event): ?User
+    {
+        return $webhook->asGuest() ? null : $event->actor;
     }
 
     /**

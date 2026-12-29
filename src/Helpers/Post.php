@@ -12,6 +12,7 @@
 namespace FoF\Webhooks\Helpers;
 
 use Flarum\Post\CommentPost;
+use Flarum\User\Guest;
 use FoF\Webhooks\Models\Webhook;
 use Html2Text\Html2Text;
 
@@ -25,27 +26,31 @@ class Post
      */
     public static function getContent(?\Flarum\Post\Post $post, ?Webhook $webhook = null): ?string
     {
-        if (!$post) {
+        if (!$post instanceof CommentPost) {
             return null;
         }
 
-        $content = $post->content;
+        if (!$webhook) {
+            return $post->content;
+        }
 
-        if (isset($webhook) && $post instanceof CommentPost) {
-            $maxLength = $webhook->max_post_content_length;
+        $viewer = $webhook->asGuest() ? new Guest() : null;
 
-            if ($webhook->use_plain_text) {
-                $content = (new Html2Text($post->formatContent()))->getText();
-            }
+        if ($webhook->use_plain_text) {
+            $content = (new Html2Text($viewer ? $post->formatContentFor($viewer) : $post->formatContent()))->getText();
+        } else {
+            $content = $viewer ? $post->getContentFor($viewer) : $post->content;
+        }
 
-            if ($maxLength) {
-                $origLen = strlen($content);
+        $maxLength = $webhook->max_post_content_length;
 
-                $content = trim(substr($content, 0, $maxLength));
+        if ($maxLength) {
+            $origLen = strlen($content);
 
-                if ($origLen > $maxLength + 1) {
-                    $content .= '...';
-                }
+            $content = trim(substr($content, 0, $maxLength));
+
+            if ($origLen > $maxLength + 1) {
+                $content .= '...';
             }
         }
 

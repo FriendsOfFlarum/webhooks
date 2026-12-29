@@ -13,6 +13,7 @@ namespace FoF\Webhooks\Listener;
 
 use Flarum\Settings\SettingsRepositoryInterface;
 use FoF\Webhooks\Actions;
+use FoF\Webhooks\Audience;
 use FoF\Webhooks\Jobs\HandleEvent;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Queue\Queue;
@@ -27,7 +28,7 @@ class TriggerListener
 
     protected static ?bool $isDebugging = null;
 
-    public function __construct(protected SettingsRepositoryInterface $settings, protected Queue $queue)
+    public function __construct(protected SettingsRepositoryInterface $settings, protected Queue $queue, protected Audience $audience)
     {
         if (self::$listeners === null) {
             self::setupDefaultListeners();
@@ -55,7 +56,7 @@ class TriggerListener
         self::debug("$name: queuing");
 
         $this->queue->push(
-            new HandleEvent($name, $event)
+            new HandleEvent($name, $event, $this->audience->export($event))
         );
     }
 

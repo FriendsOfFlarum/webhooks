@@ -11,8 +11,7 @@
 
 namespace FoF\Webhooks\Actions\Post;
 
-use Flarum\Extension\ExtensionManager;
-use Flarum\User\Guest;
+use FoF\Webhooks\Audience;
 use FoF\Webhooks\Models\Webhook;
 
 /**
@@ -22,16 +21,11 @@ use FoF\Webhooks\Models\Webhook;
  */
 abstract class Action extends \FoF\Webhooks\Action
 {
+    /**
+     * @inheritdoc
+     */
     public function ignore(Webhook $webhook, $event): bool
     {
-        if ($webhook->asGuest() && !$event->post->isVisibleTo(new Guest())) {
-            return true;
-        }
-
-        $discussion = $event->post->discussion;
-        $tagIds = $webhook->tag_id;
-        $tagsIsEnabled = resolve(ExtensionManager::class)->isEnabled('flarum-tags');
-
-        return $discussion && !empty($tagIds) && $tagsIsEnabled && !$discussion->tags()->whereIn('id', $tagIds)->exists();
+        return !$event->post->discussion || !resolve(Audience::class)->includes($webhook, $event->post);
     }
 }

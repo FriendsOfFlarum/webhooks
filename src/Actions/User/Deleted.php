@@ -12,7 +12,6 @@
 namespace FoF\Webhooks\Actions\User;
 
 use Carbon\Carbon;
-use FoF\Webhooks\Action;
 use FoF\Webhooks\Response;
 
 /**
@@ -28,7 +27,7 @@ class Deleted extends Action
             ->setTitle(
                 $this->translate('user.deleted', $event->user->display_name)
             )
-            ->setAuthor($event->actor)
+            ->setAuthor($this->actor($webhook, $event))
             ->setColor('4b7bec')
             ->setTimestamp(Carbon::now());
     }
