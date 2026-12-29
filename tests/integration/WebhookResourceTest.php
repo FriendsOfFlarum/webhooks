@@ -141,6 +141,25 @@ class WebhookResourceTest extends WebhooksTestCase
     }
 
     #[Test]
+    public function deleted_tags_can_stay_but_not_be_added(): void
+    {
+        $this->webhook('hook', Group::GUEST_ID, ['tag_id' => '["404"]']);
+
+        $this->assertSame(['404', '1'], $this->webhookRequest('PATCH', '/1', ['tagId' => ['404', '1']])['attributes']['tagId']);
+        $this->assertSame(422, $this->api('PATCH', '/fof-webhooks/1', 'fof-webhooks', ['tagId' => ['404', '405']]));
+        $this->assertSame(['1'], $this->webhookRequest('PATCH', '/1', ['tagId' => ['1']])['attributes']['tagId']);
+        $this->assertSame(422, $this->api('PATCH', '/fof-webhooks/1', 'fof-webhooks', ['tagId' => ['1', '404']]));
+    }
+
+    #[Test]
+    public function a_blank_url_does_not_block_other_changes(): void
+    {
+        $this->webhook('hook', Group::GUEST_ID, ['url' => '']);
+
+        $this->assertSame('Bot', $this->webhookRequest('PATCH', '/1', ['name' => 'Bot'])['attributes']['name']);
+    }
+
+    #[Test]
     public function tags_are_not_looked_up_without_the_tags_extension(): void
     {
         $this->extensions = ['fof-webhooks'];

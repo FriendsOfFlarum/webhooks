@@ -12,6 +12,7 @@ import ItemList from 'flarum/common/utils/ItemList';
 
 import WebhookListItem from './WebhookListItem';
 import type Webhook from '../models/Webhook';
+import { refreshTags } from '../utils/tags';
 
 export default class WebhooksPage extends ExtensionPage {
   /**
@@ -19,13 +20,11 @@ export default class WebhooksPage extends ExtensionPage {
    */
   webhooks: Webhook[] = [];
   status: 'loading' | 'loaded' | 'failed' = 'loading';
-  tagsLoaded = false;
 
   oninit(vnode: Mithril.Vnode<ExtensionPageAttrs, this>) {
     super.oninit(vnode);
 
     this.loadWebhooks();
-    if ('flarum-tags' in flarum.extensions) this.loadTags();
   }
 
   async loadWebhooks() {
@@ -39,12 +38,13 @@ export default class WebhooksPage extends ExtensionPage {
     }
 
     m.redraw();
+
+    if (this.status === 'loaded' && 'flarum-tags' in flarum.extensions) await this.loadTags();
   }
 
   async loadTags() {
     try {
-      await app.tagList.load(['parent']);
-      this.tagsLoaded = true;
+      await refreshTags(this.webhooks.flatMap((webhook) => webhook.tagId()));
     } catch {
       // Shown by core's alert. The list then says how many tags there are instead of which.
     }
@@ -105,8 +105,22 @@ export default class WebhooksPage extends ExtensionPage {
     ];
   }
 
-  webhookItem(webhook: Webhook): Mithril.Children {
-    return <WebhookListItem key={webhook.id()} webhook={webhook} tagsLoaded={this.tagsLoaded} />;
+  webhookItem(webhook: Webhook, index: number): Mithril.Children {
+    return <WebhookListItem key={webhook.id()} webhook={webhook} ondeleted={() => this.focusAfterDelete(index)} />;
+  }
+
+  /**
+   * The button that had the focus went with the webhook.
+   */
+  protected focusAfterDelete(index: number) {
+    m.redraw.sync();
+
+    if (document.activeElement !== document.body) return;
+
+    const items = this.element.querySelectorAll('.WebhookListItem');
+    const next = items[Math.min(index, items.length - 1)] ?? this.element.querySelector('.WebhooksSection-actions');
+
+    next?.querySelector('button')?.focus();
   }
 
   actionItems(): ItemList<Mithril.Children> {

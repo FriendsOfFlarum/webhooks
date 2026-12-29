@@ -126,19 +126,23 @@ class WebhookResource extends AbstractDatabaseResource
         };
     }
 
-    protected function existingTags(): Closure
+    protected function existingTags(Context $context): Closure
     {
-        return function (string $attribute, mixed $value, Closure $fail): void {
-            if (!is_array($value) || !array_is_list($value) || !$this->tagsExist($value)) {
+        // Some may have been deleted since.
+        $stored = $context->model->tag_id ?? [];
+
+        return function (string $attribute, mixed $value, Closure $fail) use ($stored): void {
+            if (!is_array($value) || !array_is_list($value) || !$this->tagsExist($value, $stored)) {
                 $fail('validation.exists')->translate();
             }
         };
     }
 
     /**
-     * @param mixed[] $ids
+     * @param mixed[]  $ids
+     * @param scalar[] $stored
      */
-    protected function tagsExist(array $ids): bool
+    protected function tagsExist(array $ids, array $stored): bool
     {
         foreach ($ids as $id) {
             // PostgreSQL refuses to look up anything else.
@@ -147,8 +151,10 @@ class WebhookResource extends AbstractDatabaseResource
             }
         }
 
-        return !$ids
+        $new = array_diff(array_unique(array_map(intval(...), $ids)), $stored);
+
+        return !$new
             || !$this->extensions->isEnabled('flarum-tags')
-            || Tag::query()->whereKey($ids)->count() === count(array_unique(array_map(intval(...), $ids)));
+            || Tag::query()->whereKey($new)->count() === count($new);
     }
 }

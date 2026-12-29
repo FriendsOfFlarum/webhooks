@@ -12,12 +12,12 @@ import extractText from 'flarum/common/utils/extractText';
 import ItemList from 'flarum/common/utils/ItemList';
 import Stream from 'flarum/common/utils/Stream';
 
-import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
 import type Tag from 'ext:flarum/tags/common/models/Tag';
 
 import type Webhook from '../models/Webhook';
-import { findTags } from '../utils/tags';
+import { registeredEvents } from '../utils/events';
 import { serviceHelp, serviceName, services, translated } from '../utils/services';
+import { deletedTags, findTags, refreshTags, tagsKnown, tagsText } from '../utils/tags';
 
 const EVENT_GROUP_PRIORITIES: Record<string, number> = {
   'flarum.discussion': 50,
@@ -58,12 +58,19 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
 
   loadingTags = false;
 
+  /**
+   * Whether the form is for adding a webhook. It stays so while it closes after that.
+   */
+  protected adding!: boolean;
+
   protected initialData?: Record<string, unknown>;
 
   oninit(vnode: Mithril.Vnode<WebhookEditModalAttrs, this>) {
     super.oninit(vnode);
 
     const webhook = (this.webhook = this.attrs.webhook ?? app.store.createRecord<Webhook>('fof-webhooks'));
+
+    this.adding = !webhook.exists;
 
     this.service = Stream(webhook.service() ?? services()[0]);
     this.url = Stream(webhook.url() ?? '');
@@ -82,7 +89,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
   }
 
   title() {
-    return app.translator.trans(`fof-webhooks.admin.modal.${this.webhook.exists ? 'edit' : 'add'}_title`);
+    return app.translator.trans(`fof-webhooks.admin.modal.${this.adding ? 'add' : 'edit'}_title`);
   }
 
   content() {
@@ -108,8 +115,8 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     items.add(
       'submit',
       <div className="Form-group Form-controls">
-        <Button type="submit" className="Button Button--primary" loading={this.loading} disabled={!dirty && this.webhook.exists}>
-          {app.translator.trans(`fof-webhooks.admin.modal.${this.webhook.exists ? 'save' : 'add'}_button`)}
+        <Button type="submit" className="Button Button--primary" loading={this.loading} disabled={!dirty && !this.adding}>
+          {app.translator.trans(`fof-webhooks.admin.modal.${this.adding ? 'add' : 'save'}_button`)}
         </Button>
       </div>,
       -10
@@ -133,6 +140,8 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
   connectionFields(): ItemList<Mithril.Children> {
     const items = new ItemList<Mithril.Children>();
     const available = [...new Set([...services(), this.webhook.service() ?? this.service()])];
+    // A stored URL that isn't valid would keep the browser from submitting any other change.
+    const checkUrl = !this.webhook.exists || 'url' in this.changedData();
 
     items.add(
       'service',
@@ -150,9 +159,10 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     items.add(
       'url',
       <FormGroup
-        type="url"
+        type={checkUrl ? 'url' : 'text'}
+        inputmode="url"
         name="url"
-        required
+        required={checkUrl}
         placeholder="https://"
         stream={this.url}
         label={app.translator.trans('fof-webhooks.admin.modal.url_label')}
@@ -172,13 +182,17 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
       .sort((a, b) => this.eventGroupTitle(a).localeCompare(this.eventGroupTitle(b)))
       .forEach((group) => items.add(group, this.eventGroup(group, groups[group]), EVENT_GROUP_PRIORITIES[group]));
 
+    const unavailable = this.unavailableEvents();
+
+    if (unavailable.length) items.add('unavailable', this.eventGroup('unavailable', unavailable), -10);
+
     return items;
   }
 
   groupEvents(): Record<string, WebhookEvent[]> {
     const groups: Record<string, WebhookEvent[]> = {};
 
-    (app.data['fof-webhooks.events'] as string[]).forEach((className) => {
+    registeredEvents().forEach((className) => {
       const match = /^(.+?)\\Events?\\([a-z]+)$/i.exec(className);
       const group = match ? match[1].toLowerCase().replace(/\\/g, '.') : 'other';
 
@@ -188,6 +202,16 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     return groups;
   }
 
+  /**
+   * Events the webhook was given by an extension that is disabled now. They stay in the form
+   * when switched off, so that can be undone until it is saved.
+   */
+  unavailableEvents(): WebhookEvent[] {
+    const events = new Set([...this.webhook.events(), ...this.events()]);
+
+    return [...events].filter((className) => !registeredEvents().includes(className)).map((className) => ({ className, name: className }));
+  }
+
   eventGroupTitle(group: string): string {
     return translated(`fof-webhooks.admin.settings.actions.${group}.title`) ?? group;
   }
@@ -195,6 +219,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
   eventGroup(group: string, events: WebhookEvent[]): Mithril.Children {
     const title = this.eventGroupTitle(group);
     const all = events.every(({ className }) => this.events().includes(className));
+    const help = translated(`fof-webhooks.admin.settings.actions.${group}.help`);
     const toggle = extractText(app.translator.trans(`fof-webhooks.admin.modal.${all ? 'clear' : 'select'}_all_button`));
 
     return (
@@ -214,6 +239,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
             {toggle}
           </Button>
         </div>
+        {help && <div className="helpText">{help}</div>}
         {this.eventItems(group, events).toArray()}
       </div>
     );
@@ -267,8 +293,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
 
   tagsField(): Mithril.Children {
     const label = extractText(app.translator.trans('fof-webhooks.admin.modal.tags_label'));
-    const tags = findTags(this.tagIds());
-    const count = this.tagIds().length;
+    const deleted = deletedTags(this.tagIds());
     const action = extractText(app.translator.trans('fof-webhooks.admin.modal.choose_tags_button'));
 
     return (
@@ -276,15 +301,32 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
         <label aria-hidden="true">{label}</label>
         <div className="helpText">{app.translator.trans('fof-webhooks.admin.modal.tags_help')}</div>
         <div className="WebhookEditModal-tags">
-          <span>
-            {tags.length ? tagsLabel(tags) : app.translator.trans(`fof-webhooks.admin.webhooks.${count ? 'tags' : 'any_tag'}_text`, { count })}
-          </span>
+          <span>{tagsText(this.tagIds())}</span>
           <Button className="Button" icon="fas fa-tags" loading={this.loadingTags} disabled={this.loading} onclick={this.chooseTags.bind(this)}>
             {action}
           </Button>
         </div>
+        {!!deleted.length && this.deletedTagsNotice(deleted)}
       </div>
     );
+  }
+
+  deletedTagsNotice(ids: string[]): Mithril.Children {
+    return (
+      <div className="WebhookEditModal-deletedTags">
+        <span>{app.translator.trans('fof-webhooks.admin.modal.deleted_tags_text', { count: ids.length })}</span>
+        <Button className="Button Button--link" disabled={this.loading} onclick={() => this.removeTags(ids)}>
+          {app.translator.trans('fof-webhooks.admin.modal.remove_deleted_tags_button', { count: ids.length })}
+        </Button>
+      </div>
+    );
+  }
+
+  removeTags(ids: string[]) {
+    this.tagIds(this.tagIds().filter((id) => !ids.includes(id)));
+
+    // The button that had the focus goes with the notice.
+    this.element.querySelector<HTMLElement>('.WebhookEditModal-tags button')?.focus();
   }
 
   async chooseTags() {
@@ -293,9 +335,11 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     this.loadingTags = true;
 
     try {
-      // Without the tags, the current selection would look empty and be lost on submitting.
+      const ids = this.tagIds();
+
+      // The picker only shows tags that are loaded, which one another admin just added may not be.
       // A failure to load the component is left to `show()`, which reports it.
-      await Promise.all([app.tagList.load(['parent']), component().catch(() => {})]);
+      await Promise.all([tagsKnown(ids) ? app.tagList.load(['parent']) : refreshTags(ids), component().catch(() => {})]);
 
       // This form was closed, or submitted, in the meantime.
       if (this.isDismissed() || this.loading) return;
@@ -304,7 +348,12 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
         component,
         {
           selectedTags: findTags(this.tagIds()),
-          onsubmit: (tags: Tag[]) => this.tagIds(tags.map((tag) => tag.id()!)),
+          // Without the last of its tags, a webhook is sent everything, so ones the picker can't show stay.
+          onsubmit: (tags: Tag[]) => {
+            const hidden = this.tagIds().filter((id) => !app.store.getById('tags', id));
+
+            this.tagIds([...new Set([...hidden, ...tags.map((tag) => tag.id()!)])]);
+          },
         },
         true
       );
@@ -395,7 +444,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
       url: this.url().trim(),
       events: [...this.events()].sort(),
       groupId: Number(this.audience() === 'admins' ? Group.ADMINISTRATOR_ID : Group.GUEST_ID),
-      tagId: this.tagIds(),
+      tagId: [...this.tagIds()].sort(),
       includeTags: this.includeTags(),
       name: this.name(),
       extraText: this.extraText(),
@@ -405,7 +454,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
   }
 
   /**
-   * Only what was changed is sent, so an old value the API no longer accepts doesn't block the rest.
+   * What to send for a webhook that exists: an old value the API no longer accepts doesn't block the rest.
    */
   protected changedData(): Record<string, unknown> {
     const data = this.submitData();
@@ -423,7 +472,11 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     this.alertAttrs = null;
 
     this.save().then(() => {
-      if (this.isDirty()) return this.loaded();
+      if (this.isDirty()) {
+        this.adding = false;
+
+        return this.loaded();
+      }
 
       this.hide();
       m.redraw();
@@ -432,12 +485,13 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
 
   protected async save() {
     const options = { errorHandler: this.onerror.bind(this) };
-    const data = this.changedData();
+    // A new webhook gets everything the form shows, as the server's defaults can be others.
+    const data = this.webhook.exists ? this.changedData() : this.submitData();
 
     if (this.webhook.exists) {
       await this.webhook.save(data, options);
     } else {
-      this.webhook = await this.webhook.save({ service: this.service(), ...data }, options);
+      this.webhook = await this.webhook.save(data, options);
       this.attrs.oncreated?.(this.webhook);
     }
 

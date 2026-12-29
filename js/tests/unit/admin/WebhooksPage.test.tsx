@@ -5,7 +5,7 @@ import { extend } from 'flarum/common/extend';
 import WebhookListItem from '../../../src/admin/components/WebhookListItem';
 import WebhooksPage from '../../../src/admin/components/WebhooksPage';
 import type Webhook from '../../../src/admin/models/Webhook';
-import { bootstrap, mount, onRequest, pushWebhook, requests, reset, settle, tagData, unmount, webhookData, writes } from '../../helpers';
+import { bootstrap, mount, onRequest, pushWebhook, requests, reset, settle, STARTED, tagData, unmount, webhookData, writes } from '../../helpers';
 
 beforeAll(bootstrap);
 
@@ -69,6 +69,27 @@ describe('the list', () => {
     expect(item(page, '2').textContent).not.toContain('errors.tag_invalid');
   });
 
+  test('knows tags another admin added or deleted since the last visit', async () => {
+    await open();
+    unmount();
+    webhooks = [webhookData('1', { tagId: ['6'] }), webhookData('2', { tagId: ['5'] })];
+    onRequest(({ url }) => ({ body: { data: url.endsWith('/tags') ? [tagData('6', 'Fresh')] : webhooks } }));
+    const page = await open();
+
+    expect(item(page).querySelector('.TagsLabel')!.textContent).toBe('Fresh');
+    expect(item(page).querySelector('.Alert')).toBeNull();
+    expect(item(page, '2').querySelector('.Alert')!.textContent).toContain('errors.tag_invalid');
+  });
+
+  test('does not call a tag deleted that a save brought in', async () => {
+    const page = await open();
+    pushWebhook('1', { tagId: ['77'] });
+    m.redraw.sync();
+
+    expect(item(page).textContent).toContain('webhooks.tags_text');
+    expect(item(page).querySelector('.Alert')).toBeNull();
+  });
+
   test('without Tags, none are requested or shown', async () => {
     (flarum.extensions as any) = {};
     const page = await open();
@@ -119,9 +140,11 @@ describe('a webhook', () => {
     expect(trans).toHaveBeenCalledWith('fof-webhooks.admin.errors.delivery_failed', { error: shown });
   });
 
-  test('cannot be edited while a save is unanswered', async () => {
+  test('cannot be edited or deleted while a save is unanswered', async () => {
     const page = await open();
     const editButton = () => item(page).querySelector<HTMLElement>('button')!;
+    const deleteButton = () => item(page).querySelector<HTMLButtonElement>('.Button--danger')!;
+    const confirm = jest.spyOn(app, 'confirm').mockResolvedValue(false);
     const show = jest.spyOn(app.modal, 'show').mockResolvedValue();
     let answer!: () => void;
     onRequest(() => new Promise((resolve) => (answer = () => resolve({ status: 500 }))));
@@ -132,12 +155,16 @@ describe('a webhook', () => {
     await settle();
     editButton().click();
     expect(show).not.toHaveBeenCalled();
+    deleteButton().click();
+    expect(confirm).not.toHaveBeenCalled();
 
     answer();
     await saving;
     await settle();
     editButton().click();
     expect(show).toHaveBeenCalledTimes(1);
+    deleteButton().click();
+    expect(confirm).toHaveBeenCalledTimes(1);
   });
 
   test('its tags are shown', async () => {
@@ -146,7 +173,8 @@ describe('a webhook', () => {
 
   test.each([
     ['no events', { events: [] }, 'webhooks.no_events_text'],
-    ['a URL of another service', { isValid: false }, 'errors.url_invalid'],
+    ['only events that are gone', { events: ['Gone\\Event\\Fired'] }, 'webhooks.unavailable_events_text'],
+    ['settings its service refuses', { isValid: false }, 'errors.config_invalid'],
     ['a service that is gone', { service: 'acme' }, 'errors.service_not_found'],
     ['a failed delivery', { error: 'Unknown' }, 'errors.delivery_failed'],
     ['a deleted tag', { tagId: ['404'] }, 'errors.tag_invalid'],
@@ -154,6 +182,18 @@ describe('a webhook', () => {
     webhooks = [webhookData('1', attributes)];
 
     expect(item(await open()).querySelector('.Alert')!.textContent).toContain(message);
+  });
+
+  test('counts only the events it can send', async () => {
+    webhooks = [webhookData('1', { events: ['Gone\\Event\\Fired'] }), webhookData('2', { events: ['Gone\\Event\\Fired', STARTED] })];
+    const trans = jest.spyOn(app.translator, 'trans');
+    const page = await open();
+
+    expect(trans).toHaveBeenCalledWith('fof-webhooks.admin.webhooks.events_text', { count: 0 });
+    expect(trans).toHaveBeenCalledWith('fof-webhooks.admin.webhooks.events_text', { count: 1 });
+    expect(trans).not.toHaveBeenCalledWith('fof-webhooks.admin.webhooks.events_text', { count: 2 });
+    expect(item(page).className).toContain('--paused');
+    expect(item(page, '2').className).not.toContain('--paused');
   });
 
   test('its buttons say which webhook they are for', async () => {
@@ -196,6 +236,36 @@ describe('deleting', () => {
     expect(ids(page)).toEqual(left);
     expect(!!app.store.getById('fof-webhooks', '1')).toBe(left.includes('1'));
     expect(writes()).toHaveLength(confirmed ? 1 : 0);
+  });
+
+  test.each([
+    ['the next webhook', '1', '2'],
+    ['the one before, after the last', '2', '1'],
+  ])('moves the focus to %s', async (_, id, next) => {
+    jest.spyOn(app, 'confirm').mockResolvedValue(true);
+    const page = await open();
+    onRequest(() => ({ status: 204 }));
+    const button = item(page, id).querySelector<HTMLElement>('.Button--danger')!;
+    button.focus();
+    button.click();
+    await settle();
+
+    expect(document.activeElement).toBe(item(page, next).querySelector('button'));
+  });
+
+  test('moves the focus to adding one after the only one, unless it is elsewhere by then', async () => {
+    jest.spyOn(app, 'confirm').mockResolvedValue(true);
+    const page = await open();
+    onRequest(() => ({ status: 204 }));
+    addButton(page).focus();
+    remove(page);
+    await settle();
+    expect(document.activeElement).toBe(addButton(page));
+
+    item(page, '2').querySelector<HTMLElement>('.Button--danger')!.focus();
+    item(page, '2').querySelector<HTMLElement>('.Button--danger')!.click();
+    await settle();
+    expect(document.activeElement).toBe(addButton(page));
   });
 
   test('cannot be edited meanwhile, and goes away even if the page was opened again', async () => {

@@ -148,8 +148,16 @@
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   }
 
-  &-eventGroup .Checkbox {
-    margin: 0 0 12px;
+  &-eventGroup {
+    overflow-wrap: anywhere;
+
+    .Checkbox {
+      margin: 0 0 12px;
+    }
+
+    .helpText {
+      margin-bottom: 12px;
+    }
   }
 
   &-eventGroupHeader {
@@ -177,6 +185,19 @@
 
     .Button {
       --button-bg: var(--body-bg);
+    }
+  }
+
+  &-deletedTags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 10px;
+    margin-top: 10px;
+    color: var(--validation-error-color);
+
+    .Button {
+      padding: 0;
     }
   }
 }
