@@ -27,6 +27,10 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     usePlainText: Stream<boolean>;
     maxPostContentLength: Stream<string | number>;
     loadingTags: boolean;
+    /**
+     * Unlike `webhook.exists`, it stays the same while the form closes after adding one.
+     */
+    protected adding: boolean;
     protected initialData?: Record<string, unknown>;
     oninit(vnode: Mithril.Vnode<WebhookEditModalAttrs, this>): void;
     className(): string;
@@ -40,18 +44,30 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     connectionFields(): ItemList<Mithril.Children>;
     eventFields(): ItemList<Mithril.Children>;
     groupEvents(): Record<string, WebhookEvent[]>;
+    protected parseEvent(className: string): {
+        group: string;
+        name: string;
+    };
+    protected translatedEvent(group: string, name: string): string | null;
+    /**
+     * Events the webhook was given by an extension that is disabled now. They stay in the form
+     * when switched off, so that can be undone until it is saved.
+     */
+    unavailableEvents(): WebhookEvent[];
     eventGroupTitle(group: string): string;
     eventGroup(group: string, events: WebhookEvent[]): Mithril.Children;
     eventItems(group: string, events: WebhookEvent[]): ItemList<Mithril.Children>;
     toggleEvents(classNames: string[], enabled: boolean): void;
     filterFields(): ItemList<Mithril.Children>;
     tagsField(): Mithril.Children;
+    deletedTagsNotice(ids: string[]): Mithril.Children;
+    removeTags(ids: string[]): void;
     chooseTags(): Promise<void>;
     messageFields(): ItemList<Mithril.Children>;
     isDirty(): boolean;
     submitData(): Record<string, unknown>;
     /**
-     * Only what was changed is sent, so an old value the API no longer accepts doesn't block the rest.
+     * What to send for a webhook that exists: an old value the API no longer accepts doesn't block the rest.
      */
     protected changedData(): Record<string, unknown>;
     onsubmit(e: SubmitEvent): void;

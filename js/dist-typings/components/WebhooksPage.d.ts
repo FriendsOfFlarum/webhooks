@@ -9,7 +9,6 @@ export default class WebhooksPage extends ExtensionPage {
      */
     webhooks: Webhook[];
     status: 'loading' | 'loaded' | 'failed';
-    tagsLoaded: boolean;
     oninit(vnode: Mithril.Vnode<ExtensionPageAttrs, this>): void;
     loadWebhooks(): Promise<void>;
     loadTags(): Promise<void>;
@@ -17,7 +16,11 @@ export default class WebhooksPage extends ExtensionPage {
     pageTabContent(tab: string, vnode: Mithril.VnodeDOM<ExtensionPageAttrs, this>): Mithril.Children;
     webhooksSections(): ItemList<Mithril.Children>;
     webhooksContent(): Mithril.Children;
-    webhookItem(webhook: Webhook): Mithril.Children;
+    webhookItem(webhook: Webhook, index: number): Mithril.Children;
+    /**
+     * The button that had the focus went with the webhook.
+     */
+    protected focusAfterDelete(index: number): void;
     actionItems(): ItemList<Mithril.Children>;
     loadError(): Mithril.Children;
     addWebhook(): void;

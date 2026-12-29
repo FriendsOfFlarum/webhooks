@@ -19,6 +19,10 @@ export default class Webhook extends Model {
     protected lastRequest: Promise<unknown>;
     tags(): Tag[];
     /**
+     * The events it is sent for. It can also have ones of an extension that is disabled now.
+     */
+    activeEvents(): string[];
+    /**
      * Whether it only sends what guests can see. As on the server, that goes for one whose group is
      * gone, and any group other than guests is sent everything.
      */

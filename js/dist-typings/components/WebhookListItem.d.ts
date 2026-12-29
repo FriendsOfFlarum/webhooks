@@ -4,7 +4,7 @@ import ItemList from 'flarum/common/utils/ItemList';
 import type Webhook from '../models/Webhook';
 export interface WebhookListItemAttrs extends ComponentAttrs {
     webhook: Webhook;
-    tagsLoaded: boolean;
+    ondeleted?: () => void;
 }
 export default class WebhookListItem extends Component<WebhookListItemAttrs> {
     deleting: boolean;
@@ -21,7 +21,6 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
     shortUrl(url?: string): string;
     infoItems(): ItemList<Mithril.Children>;
     protected info(icon: string, content: Mithril.Children): Mithril.Children;
-    tagsText(): Mithril.Children;
     actionItems(): ItemList<Mithril.Children>;
     alertItems(): ItemList<Mithril.Children>;
     edit(): void;
