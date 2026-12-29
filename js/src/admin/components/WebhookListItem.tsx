@@ -72,16 +72,14 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
   /**
    * Enough to tell webhooks apart: whoever has the whole URL can post with it.
    */
-  shortUrl(): string {
-    const url = this.attrs.webhook.url();
-
+  shortUrl(url: string = this.attrs.webhook.url()): string {
     try {
       const { host, pathname, search } = new URL(url);
       const path = pathname + search;
 
       if (path === '/') return host;
 
-      return `${host}/…${path.length > 12 ? path.slice(-6) : ''}`;
+      return `${host}/…${path.slice(-Math.min(6, Math.ceil(path.length / 3)))}`;
     } catch {
       return url;
     }
@@ -179,7 +177,8 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
     }
 
     if (webhook.error()) {
-      const error = webhook.error()!.split(webhook.url()).join(this.shortUrl());
+      // Any URL: it can be the one from before an edit, or cut off with the end of the error.
+      const error = webhook.error()!.replace(/https?:\/\/[^\s)]+/gi, (url) => this.shortUrl(url));
 
       add('deliveryError', 'error', app.translator.trans('fof-webhooks.admin.errors.delivery_failed', { error }), 20);
     }

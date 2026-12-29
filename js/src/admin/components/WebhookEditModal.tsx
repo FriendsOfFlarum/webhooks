@@ -132,7 +132,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
 
   connectionFields(): ItemList<Mithril.Children> {
     const items = new ItemList<Mithril.Children>();
-    const available = [...new Set([...services(), this.service()])];
+    const available = [...new Set([...services(), this.webhook.service() ?? this.service()])];
 
     items.add(
       'service',
@@ -294,10 +294,11 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
 
     try {
       // Without the tags, the current selection would look empty and be lost on submitting.
-      await Promise.all([app.tagList.load(['parent']), component()]);
+      // A failure to load the component is left to `show()`, which reports it.
+      await Promise.all([app.tagList.load(['parent']), component().catch(() => {})]);
 
-      // This form was closed, or submitted, in the meantime.
-      if (!this.element.isConnected || this.loading) return;
+      // This form was closed (it fades out first), or submitted, in the meantime.
+      if (!this.element.isConnected || this.element.classList.contains('out') || this.loading) return;
 
       await app.modal.show(
         component,
@@ -368,7 +369,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
       20
     );
 
-    if (this.tagIds().length && this.service() !== 'microsoft-teams') {
+    if ('flarum-tags' in flarum.extensions && this.tagIds().length && this.service() !== 'microsoft-teams') {
       items.add(
         'includeTags',
         <FormGroup

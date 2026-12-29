@@ -31,7 +31,6 @@ const animateHide = jest.fn();
 const oncreated = jest.fn();
 const { messageFields, submitData } = WebhookEditModal.prototype;
 
-/** What the server has saved. */
 let saved: Record<string, unknown>;
 
 const api = ({ method, url, body }: any): any => {
@@ -163,6 +162,16 @@ describe('editing', () => {
     expect(button(edit(attributes).modal).disabled).toBe(true);
   });
 
+  test('a service that no longer exists can be chosen again', () => {
+    const { modal } = edit({ service: 'acme' });
+    change(field(modal, 'service'), 'slack');
+    m.redraw.sync();
+    change(field(modal, 'service'), 'acme');
+    m.redraw.sync();
+
+    expect(button(modal).disabled).toBe(true);
+  });
+
   test('undoing a change leaves nothing to save', () => {
     const { modal } = edit({ events: [STARTED, POSTED] });
 
@@ -270,15 +279,20 @@ describe('events', () => {
   });
 
   test('a whole group can be switched at once', () => {
-    const { modal } = edit();
+    const HIDDEN = 'Flarum\\Post\\Event\\Hidden';
+    const events = app.data['fof-webhooks.events'] as string[];
+    jest.replaceProperty(app.data as any, 'fof-webhooks.events', [...events, HIDDEN]);
+    const { modal } = edit({ events: [STARTED, HIDDEN] });
+    const checked = () => Array.from(eventGroup(modal, 'flarum.post').querySelectorAll('input')).map((input) => input.checked);
     const toggle = () => eventGroup(modal, 'flarum.post').querySelector<HTMLElement>('button')!;
 
+    expect(checked()).toEqual([false, true]);
     click(toggle());
-    expect(event(modal, 'flarum.post').checked).toBe(true);
+    expect(checked()).toEqual([true, true]);
     expect(event(modal, 'flarum.discussion').checked).toBe(true);
 
     click(toggle());
-    expect(event(modal, 'flarum.post').checked).toBe(false);
+    expect(checked()).toEqual([false, false]);
     expect(event(modal, 'flarum.discussion').checked).toBe(true);
   });
 });
@@ -323,9 +337,13 @@ describe('tags', () => {
   });
 
   test('are not offered without the Tags extension', () => {
+    expect(edit({ tagId: ['5'] }).modal.textContent).toContain('modal.include_tags_label');
+    unmount();
     (flarum.extensions as any) = {};
+    const { modal } = edit({ tagId: ['5'] });
 
-    expect(edit().modal.querySelector('.WebhookEditModal-tags')).toBeNull();
+    expect(modal.querySelector('.WebhookEditModal-tags')).toBeNull();
+    expect(modal.textContent).not.toContain('modal.include_tags_label');
   });
 });
 

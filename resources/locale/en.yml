@@ -84,7 +84,7 @@ fof-webhooks:
       audience_guests_option: Only what guests can see
       audience_admins_option: => fof-webhooks.admin.webhooks.audience_admins_text
       tags_label: Tags
-      tags_help: Only send messages about discussions and posts with at least one of these tags. Users and groups have no tags, so their events are always sent.
+      tags_help: Only send messages about discussions and posts with at least one of these tags. This doesn't apply to user and group events.
       choose_tags_button: Choose tags
 
       message_heading: How messages look
@@ -128,7 +128,7 @@ fof-webhooks:
       actions:
         flarum:
           discussion:
-            title: Discussions
+            title: => core.ref.discussions
 
             started: Started
             renamed: => fof-webhooks.ref.renamed
@@ -144,7 +144,7 @@ fof-webhooks:
             deleted: => fof-webhooks.ref.deleted
 
           post:
-            title: Posts
+            title: => core.ref.posts
 
             posted: Posted
             revised: Edited
@@ -153,7 +153,7 @@ fof-webhooks:
             deleted: => fof-webhooks.ref.deleted
 
           user:
-            title: Users
+            title: => core.ref.users
 
             registered: Registered
             renamed: => fof-webhooks.ref.renamed

@@ -106,14 +106,17 @@ describe('a webhook', () => {
     expect(item(page).querySelector('.WebhookListItem-url')!.textContent).toBe('example.invalid/…-token');
   });
 
-  test('its URL is not given away by an error or when it is short', async () => {
-    const url = 'https://example.invalid/topic';
-    webhooks = [webhookData('1', { url, error: `HTTP 500 – Oops (${url})` })];
+  test.each([
+    ['its URL', 'Oops (https://example.invalid/topic)', 'Oops (example.invalid/…ic)'],
+    ['one it had before', 'Oops (https://old.invalid/api/webhooks/very-secret-token)', 'Oops (old.invalid/…-token)'],
+    ['one that is cut off', 'Oops https://example.invalid/api/webhooks/very-sec', 'Oops example.invalid/…ry-sec'],
+  ])('an error does not give away %s', async (_, error, shown) => {
+    webhooks = [webhookData('1', { url: 'https://example.invalid/topic', error })];
     const trans = jest.spyOn(app.translator, 'trans');
     const page = await open();
 
-    expect(item(page).querySelector('.WebhookListItem-url')!.textContent).toBe('example.invalid/…');
-    expect(trans).toHaveBeenCalledWith('fof-webhooks.admin.errors.delivery_failed', { error: 'HTTP 500 – Oops (example.invalid/…)' });
+    expect(item(page).querySelector('.WebhookListItem-url')!.textContent).toBe('example.invalid/…ic');
+    expect(trans).toHaveBeenCalledWith('fof-webhooks.admin.errors.delivery_failed', { error: shown });
   });
 
   test('cannot be edited while a save is unanswered', async () => {

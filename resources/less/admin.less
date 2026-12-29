@@ -68,6 +68,10 @@
       display: flex;
       align-items: baseline;
       gap: 6px;
+
+      > span {
+        min-width: 0;
+      }
     }
   }
 
@@ -94,6 +98,14 @@
         flex-grow: 1;
       }
     }
+  }
+}
+
+.WebhookListItem,
+.WebhookEditModal {
+  .TagLabel {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 
