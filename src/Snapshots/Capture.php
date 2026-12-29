@@ -33,9 +33,9 @@ class Capture
      * What messages say about these even if they are deleted, or renamed, before the job runs.
      */
     protected const KEPT = [
-        Discussion::class => ['title', 'first_post_id'],
+        Discussion::class => ['title', 'first_post_id', 'created_at'],
         Post::class       => ['discussion_id', 'number', 'type', 'user_id', 'created_at'],
-        User::class       => ['username'],
+        User::class       => ['username', 'joined_at'],
         Group::class      => ['name_singular', 'name_plural', 'color', 'icon'],
     ];
 

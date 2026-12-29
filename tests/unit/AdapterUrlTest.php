@@ -53,6 +53,9 @@ class AdapterUrlTest extends TestCase
             'teams, no subdomain'       => [Teams::class, "https://logic.azure.com$legacy", false],
             'teams, not https'          => [Teams::class, "http://prod-12.westeurope.logic.azure.com$legacy", false],
             'teams, other path'         => [Teams::class, 'https://prod-12.westeurope.logic.azure.com/', false],
+            'teams, similar path'       => [Teams::class, 'https://prod-12.westeurope.logic.azure.com/notworkflows/0a1b', false],
+            'teams, path in the query'  => [Teams::class, 'https://prod-12.westeurope.logic.azure.com/other?x=/workflows/0a1b', false],
+            'teams, no workflow'        => [Teams::class, 'https://prod-12.westeurope.logic.azure.com/workflows/?x=1', false],
             'teams, line break'         => [Teams::class, "https://prod-12.westeurope.logic.azure.com$legacy\n", false],
         ];
     }

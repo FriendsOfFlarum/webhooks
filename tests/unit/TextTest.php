@@ -31,6 +31,7 @@ class TextTest extends TestCase
             'accents'              => ["abce\u{301}\u{302}f", 6, 'abc…'],
             'joined emoji'         => ['ab👨‍👩‍👧cd', 6, 'ab…'],
             'one long cluster'     => ["e\u{301}\u{301}\u{301}\u{301}\u{301}", 3, "e\u{301}…"],
+            'starts with a zero'   => ["0e\u{301}xy", 3, '0…'],
             'wide characters'      => ['日本語日本語', 6, '日本語日本語'],
         ];
     }

@@ -176,8 +176,7 @@ abstract class Adapter
     protected function request(string $url, array $json): ResponseInterface
     {
         $response = $this->client->request('POST', $url, [
-            // Broken characters, from another extension for example, mustn't stop the message.
-            'body'            => json_encode($json, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE),
+            'body'            => $this->encode($json),
             'headers'         => ['Content-Type' => 'application/json'],
             'allow_redirects' => false,
         ]);
@@ -188,6 +187,12 @@ abstract class Adapter
         }
 
         return $response;
+    }
+
+    protected function encode(array $json): string
+    {
+        // Broken characters, from another extension for example, mustn't stop the message.
+        return json_encode($json, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE);
     }
 
     /**

@@ -77,36 +77,27 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
      */
     public function toArray(Response $response): array
     {
-        $description = $response->description ?? '';
-        $card = $this->card($response, $description);
-
-        for ($length = mb_strlen($description); $length > 1 && $this->size($card) > static::MAX_SIZE;) {
-            $length = intdiv($length * 4, 5);
-            $card = $this->card($response, Text::limit($description, $length));
-        }
-
-        return $card;
-    }
-
-    protected function card(Response $response, string $description): array
-    {
-        $body = [
+        $extraText = $response->getExtraText() ?? '';
+        $before = array_values(array_filter([
             $this->text($this->getTitle($response), ['isSubtle' => true]),
             // The admin's own text can have Markdown, which only a TextBlock supports.
-            $response->getExtraText() ? ['type' => 'TextBlock', 'text' => $response->getExtraText(), 'wrap' => true] : null,
+            $extraText === '' ? null : ['type' => 'TextBlock', 'text' => $extraText, 'wrap' => true],
             $this->text($response->title ?? '', ['weight' => 'Bolder', 'size' => 'Medium']),
             $this->author($response),
-            ...$this->lines($description),
-            $response->getIncludeTags() ? $this->tags($response->getTags()) : null,
-        ];
-
-        return [
+        ]));
+        $after = $response->getIncludeTags() ? [$this->tags($response->getTags())] : [];
+        $card = [
             '$schema' => 'http://adaptivecards.io/schemas/adaptive-card.json',
             'type'    => 'AdaptiveCard',
             'version' => '1.2',
-            'body'    => array_values(array_filter($body)),
+            'body'    => [...$before, ...$after],
             'actions' => $response->url ? [$this->link($response->url) + ['title' => $this->label('view')]] : [],
         ];
+
+        $lines = $this->lines($response->description ?? '', static::MAX_SIZE - strlen($this->encode($card)));
+        $card['body'] = [...$before, ...$lines, ...$after];
+
+        return $card;
     }
 
     /**
@@ -119,11 +110,15 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
 
     /**
      * An element for each line, as the schema doesn't say what a line break does within one.
+     *
+     * @param int $room In bytes, for all of them
      */
-    protected function lines(string $text): array
+    protected function lines(string $text, int $room): array
     {
         $elements = [];
         $spacing = 'Default';
+        // For the ellipsis of a line that is followed by one that doesn't fit at all.
+        $room -= strlen('…');
 
         foreach (preg_split('/\r\n|\r|\n/', $text) ?: [] as $line) {
             if (trim($line) === '') {
@@ -132,8 +127,42 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
                 continue;
             }
 
-            $elements[] = $this->text($line) + ['spacing' => $spacing];
+            $element = $this->text($line) + ['spacing' => $spacing];
+            $size = strlen($this->encode($element)) + 1;
+
+            if ($size > $room) {
+                return $this->endWith($elements, $line, $spacing, $room);
+            }
+
+            $elements[] = $element;
             $spacing = 'None';
+            $room -= $size;
+        }
+
+        return $elements;
+    }
+
+    /**
+     * Adds what fits of the last line.
+     */
+    protected function endWith(array $elements, string $line, string $spacing, int $room): array
+    {
+        // A character is at least one byte.
+        $length = min(mb_strlen($line), $room);
+
+        while ($length > 1) {
+            $element = $this->text(Text::limit($line, $length)) + ['spacing' => $spacing];
+            $size = strlen($this->encode($element)) + 1;
+
+            if ($size <= $room) {
+                return [...$elements, $element];
+            }
+
+            $length = min($length - 1, intdiv($length * $room, $size));
+        }
+
+        if ($elements) {
+            $elements[array_key_last($elements)]['inlines'][0]['text'] .= '…';
         }
 
         return $elements;
@@ -168,7 +197,7 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
     protected function tags(array $names): array
     {
         $element = $this->text($this->label('tags').' ', ['weight' => 'Bolder']);
-        $element['inlines'][] = ['type' => 'TextRun', 'text' => implode(', ', $names)];
+        $element['inlines'][] = ['type' => 'TextRun', 'text' => Text::limit(implode(', ', $names), 1024)];
 
         return $element;
     }
@@ -178,22 +207,13 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
         return ['type' => 'Action.OpenUrl', 'url' => $url];
     }
 
-    protected function size(array $card): int
-    {
-        return strlen((string) json_encode($card, JSON_INVALID_UTF8_SUBSTITUTE));
-    }
-
     /**
      * Not the *.webhook.office.com URLs of connectors, which Microsoft shut down in May 2026.
-     *
-     * @param string $url
-     *
-     * @return bool
      */
     public static function isValidURL(string $url): bool
     {
         $hosts = implode('|', array_map(preg_quote(...), self::HOSTS));
 
-        return (bool) preg_match("~^https://(?:[a-z0-9-]+\.)+(?:$hosts)(?::443)?/\S*workflows/\S+\z~i", $url);
+        return (bool) preg_match("~^https://(?:[a-z0-9-]+\.)+(?:$hosts)(?::443)?/(?:[^\s?#]*/)?workflows/[^\s?#/]\S*\z~i", $url);
     }
 }

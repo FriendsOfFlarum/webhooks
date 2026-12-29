@@ -16,8 +16,11 @@ use Flarum\User\User;
 
 class MarkupNameDriver implements DriverInterface
 {
+    /** Markup of every service, in what members can write. */
+    public const MARKUP = '<!channel> <https://evil.test|Click> [Click](https://evil.test) **b** @everyone <at>All</at> & "q"';
+
     public function displayName(User $user): string
     {
-        return '<!channel> <https://evil.test|Click> [Click](https://evil.test) **b** @everyone <at>All</at> & "q"';
+        return self::MARKUP;
     }
 }

@@ -18,8 +18,10 @@ class Text
      */
     public static function cut(string $text, int $length): string
     {
+        $cut = (string) grapheme_extract($text, $length, GRAPHEME_EXTR_MAXCHARS);
+
         // One cluster can be longer than that by itself.
-        return grapheme_extract($text, $length, GRAPHEME_EXTR_MAXCHARS) ?: mb_substr($text, 0, $length);
+        return $cut === '' ? mb_substr($text, 0, $length) : $cut;
     }
 
     /**

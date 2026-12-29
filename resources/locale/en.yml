@@ -33,8 +33,8 @@ fof-webhooks:
     errors:
       404: Webhook Not Found
     labels:
-      tags: Tags
-      view: View
+      tags: => flarum-tags.ref.tags
+      view: => core.ref.view
 
   admin:
     tabs:

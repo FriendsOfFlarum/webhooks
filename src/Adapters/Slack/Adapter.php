@@ -58,7 +58,7 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
 
         $data = [
             'fallback'   => $this->escape(implode(' - ', array_filter([$summary, $author], fn (?string $part) => $part !== null))),
-            'color'      => $response->color ? sprintf('#%06x', $response->getColor()) : null,
+            'color'      => $this->color($response->color),
             'title'      => $this->escape($response->title),
             'title_link' => $response->url,
             'text'       => $this->escape($response->description),
@@ -83,13 +83,21 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
     }
 
     /**
+     * Slack also has colours with a name, such as "danger".
+     */
+    protected function color(?string $color): ?string
+    {
+        return $color && ctype_xdigit($color) ? "#$color" : $color;
+    }
+
+    /**
      * Without this, members could write mentions and links with other addresses than they show.
      *
      * @link https://docs.slack.dev/messaging/formatting-message-text/#escaping
      */
     protected function escape(?string $text): ?string
     {
-        return $text === null ? null : str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], $text);
+        return $text === null ? null : htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE);
     }
 
     /**

@@ -39,7 +39,7 @@ abstract class Action extends \FoF\Webhooks\Action
 
         return Response::build($event)
             ->setTitle($this->translate("post.$id", $discussion->title))
-            ->setURL('discussion', ['id' => $discussion->id], '/'.$event->post->number)
+            ->setURL('discussion', ['id' => $discussion->id, 'near' => $event->post->number])
             ->setColor('26de81');
     }
 }

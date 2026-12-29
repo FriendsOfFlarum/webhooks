@@ -37,8 +37,7 @@ class MessageTest extends DeliveryTestCase
     protected const DISCORD = 'https://discord.com/api/webhooks/1/token';
     protected const TEAMS = 'https://a.1.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/b/triggers/manual/paths/invoke?api-version=1&sig=c';
 
-    /** Markup of every service, in what members can write. */
-    protected const MARKUP = '<!channel> <https://evil.test|Click> [Click](https://evil.test) **b** @everyone <at>All</at> & "q"';
+    protected const MARKUP = Fixtures\MarkupNameDriver::MARKUP;
 
     protected function setUp(): void
     {
@@ -63,7 +62,6 @@ class MessageTest extends DeliveryTestCase
         $this->webhook('hook', Group::ADMINISTRATOR_ID, compact('service', 'url') + $attributes);
     }
 
-    /** The only message sent, whichever the service. */
     protected function message(): array
     {
         $this->assertCount(1, $this->requests);
@@ -96,7 +94,6 @@ class MessageTest extends DeliveryTestCase
         $this->setting('display_name_driver', 'markup');
     }
 
-    /** All text in the elements of a card. */
     protected function runs(array $elements): array
     {
         $runs = [];
@@ -331,7 +328,11 @@ class MessageTest extends DeliveryTestCase
         $this->posted(str_repeat($character, 30000));
         $this->posted(str_repeat("$character\n", 10000));
 
+        $this->assertCount(2, $this->requests);
         foreach ($this->requests as $transaction) {
+            $this->assertStringContainsString($character, (string) $transaction['request']->getBody());
+            // Near the limit, whatever the script.
+            $this->assertGreaterThan(25000, strlen((string) $transaction['request']->getBody()));
             $this->assertLessThan(28 * 1024, strlen((string) $transaction['request']->getBody()));
         }
         foreach ($this->sent() as $message) {
@@ -339,6 +340,50 @@ class MessageTest extends DeliveryTestCase
             $this->assertStringEndsWith($character.'…', implode('', $texts));
             $this->assertGreaterThan(100, mb_strlen(implode('', $texts)));
         }
+    }
+
+    #[Test]
+    public function teams_messages_with_many_tags_fit(): void
+    {
+        $this->service('microsoft-teams', ['include_tags' => 1, 'tag_id' => json_encode(array_map(strval(...), range(1000, 1399)))]);
+        $this->app();
+        foreach (range(1000, 1399) as $id) {
+            $this->database()->table('tags')->insert(['id' => $id, 'name' => str_repeat('م', 90).$id, 'slug' => "tag-$id"]);
+            $this->database()->table('discussion_tag')->insert(['discussion_id' => 1, 'tag_id' => $id]);
+        }
+
+        $this->posted('Hello');
+
+        $texts = $this->runs($this->message()['attachments'][0]['content']['body']);
+        $this->assertLessThan(28 * 1024, strlen((string) $this->requests[0]['request']->getBody()));
+        $this->assertContains('Hello', $texts);
+        $this->assertStringEndsWith('…', end($texts));
+    }
+
+    public static function slackColors(): array
+    {
+        return ['hex' => ['26de81', '#26de81'], 'with a hash' => ['#26DE81', '#26DE81'], 'named' => ['danger', 'danger'], 'none' => [null, null]];
+    }
+
+    #[Test]
+    #[DataProvider('slackColors')]
+    public function slack_colors(?string $color, ?string $sent): void
+    {
+        $response = $this->titled('Title')->setColor($color);
+
+        $this->assertSame($sent, $this->app()->getContainer()->make(Slack::class)->toArray($response)['color']);
+    }
+
+    #[Test]
+    #[DataProvider('services')]
+    public function extra_text_that_is_just_a_zero(string $service): void
+    {
+        $this->service($service, ['extra_text' => '0']);
+
+        $this->posted('Hello');
+
+        $message = $this->message();
+        $this->assertSame('0', $message['content'] ?? $message['text'] ?? $message['attachments'][0]['content']['body'][1]['text'] ?? null);
     }
 
     public static function contentLengths(): array
@@ -452,6 +497,20 @@ class MessageTest extends DeliveryTestCase
     }
 
     #[Test]
+    public function an_approved_discussion_tagged_again_before_the_job_runs(): void
+    {
+        $this->useDatabaseQueue();
+        $this->webhook('guest', Group::GUEST_ID, ['include_tags' => 1, 'tag_id' => json_encode(['1', '3'])]);
+
+        $this->api('PATCH', '/posts/41', 'posts', ['isApproved' => true]);
+        $discussion = $this->database()->table('posts')->where('id', 41)->value('discussion_id');
+        $this->database()->table('discussion_tag')->insert(['discussion_id' => $discussion, 'tag_id' => self::OTHER_TAG]);
+        $this->work();
+
+        $this->assertSame(['Public tag'], $this->fields('guest'));
+    }
+
+    #[Test]
     public function many_webhooks_look_up_the_tags_once(): void
     {
         for ($i = 0; $i < 6; $i++) {
@@ -493,6 +552,7 @@ class MessageTest extends DeliveryTestCase
         return match ($class) {
             DiscussionEvent\Renamed::class, UserEvent\Renamed::class => new $class($subject, 'old', $actor),
             PostEvent\Revised::class => new $class($subject, $actor, 'Old'),
+            GroupEvent\Renamed::class => new $class($subject, 'Old', 'Olds', $actor),
             default => new $class($subject, $actor),
         };
     }
@@ -531,6 +591,28 @@ class MessageTest extends DeliveryTestCase
     }
 
     #[Test]
+    public function new_content_keeps_its_time_when_it_is_deleted_between_attempts(): void
+    {
+        $this->service('discord');
+        $this->useDatabaseQueue();
+        $this->response = new Response(500);
+        $this->app();
+        $this->database()->table('discussions')->update(['created_at' => '2025-01-02 03:04:05']);
+        $this->database()->table('users')->update(['joined_at' => '2025-01-02 03:04:05']);
+
+        $actor = User::query()->findOrFail(1);
+        $this->dispatch(new DiscussionEvent\Started(Discussion::query()->findOrFail(1), $actor));
+        $this->dispatch(new UserEvent\Registered(User::query()->findOrFail(2)));
+        $this->work();
+        $this->database()->table('posts')->where('discussion_id', 1)->delete();
+        $this->database()->table('discussions')->where('id', 1)->delete();
+        $this->database()->table('users')->where('id', 2)->delete();
+        $this->work();
+
+        $this->assertSame(array_fill(0, 4, '2025-01-02T03:04:05+00:00'), array_column(array_column(array_column($this->sent(), 'embeds'), 0), 'timestamp'));
+    }
+
+    #[Test]
     public function jobs_without_the_time_have_that_of_the_job(): void
     {
         $this->service('discord');
@@ -539,14 +621,11 @@ class MessageTest extends DeliveryTestCase
         $this->app();
 
         $job = new HandleEvent(GroupEvent\Created::class, new GroupEvent\Created(Group::query()->findOrFail(10)), null, 1);
-        // As the version before it queued them.
+        // The property didn't exist in the version before it.
         unset((new \ReflectionProperty($job, 'event'))->getValue($job)->occurredAt);
         $command = serialize($job);
         $this->assertStringNotContainsString('occurredAt', $command);
-        $this->app()->getContainer()->make('flarum.queue.connection')->pushRaw(json_encode([
-            'uuid'     => 'x', 'displayName' => HandleEvent::class, 'job' => 'Illuminate\Queue\CallQueuedHandler@call', 'createdAt' => Carbon::parse('2026-03-01 00:00:00')->timestamp,
-            'maxTries' => 5, 'data' => ['commandName' => HandleEvent::class, 'command' => $command],
-        ]));
+        $this->queueCommand($command, ['maxTries' => 5, 'createdAt' => Carbon::parse('2026-03-01 00:00:00')->timestamp]);
         $this->work();
         Carbon::setTestNow('2026-03-05 00:00:00');
         $this->work();
@@ -559,6 +638,7 @@ class MessageTest extends DeliveryTestCase
     public function links_to_profiles_use_the_slug_driver(?string $driver, string $slug): void
     {
         $this->service('slack');
+        $this->extend((new Extend\ModelUrl(User::class))->addSlugDriver('reserved', Fixtures\ReservedSlugDriver::class));
         $this->setting('slug_driver_'.User::class, $driver ?? 'default');
         $this->app();
         $user = User::query()->findOrFail(2);
@@ -566,15 +646,34 @@ class MessageTest extends DeliveryTestCase
         $this->dispatch(new UserEvent\Registered($user));
         (new HandleEvent(UserEvent\Renamed::class, new UserEvent\Renamed($user, 'old', $user), null, 1))->handle();
 
+        $this->assertCount(2, $this->requests);
         foreach ($this->sent() as $message) {
             $this->assertStringEndsWith("/u/$slug", $message['attachments'][0]['title_link']);
             $this->assertStringEndsWith("/u/$slug", $message['attachments'][0]['author_link']);
         }
     }
 
+    #[Test]
+    public function jobs_queued_by_2_0_have_the_time_of_the_job(): void
+    {
+        $this->service('discord');
+        $this->useDatabaseQueue();
+        $this->response = new Response(500);
+        $this->app();
+
+        $this->queueAs20(new GroupEvent\Created(Group::query()->findOrFail(10)), ['createdAt' => Carbon::parse('2026-03-01 00:00:00')->timestamp]);
+        // Split up first, then two attempts.
+        foreach (['01', '02', '03'] as $day) {
+            Carbon::setTestNow("2026-04-$day 00:00:00");
+            $this->work();
+        }
+
+        $this->assertSame(array_fill(0, 2, '2026-03-01T00:00:00+00:00'), array_column(array_column(array_column($this->sent(), 'embeds'), 0), 'timestamp'));
+    }
+
     public static function slugDrivers(): array
     {
-        return ['username' => [null, 'normal'], 'ID' => ['id', '2'], 'ID and name' => ['id_with_display_name', '2-normal']];
+        return ['username' => [null, 'normal'], 'ID' => ['id', '2'], 'ID and name' => ['id_with_display_name', '2-normal'], 'reserved characters' => ['reserved', 'a%23b%3Fc%25d%2B2']];
     }
 
     #[Test]

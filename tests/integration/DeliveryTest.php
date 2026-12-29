@@ -635,14 +635,7 @@ class DeliveryTest extends DeliveryTestCase
         $this->app();
 
         $post = Post::query()->with('discussion')->findOrFail(12);
-        $event = new Posted($post, User::query()->findOrFail(1));
-        $command = 'O:'.strlen(HandleEvent::class).':"'.HandleEvent::class.'":2:{'
-            .serialize('name').serialize(Posted::class)
-            .serialize('event').serialize(\Opis\Closure\serialize($event)).'}';
-        $this->app()->getContainer()->make('flarum.queue.connection')->pushRaw(json_encode([
-            'uuid'     => 'legacy', 'displayName' => HandleEvent::class, 'job' => 'Illuminate\Queue\CallQueuedHandler@call',
-            'maxTries' => null, 'data' => ['commandName' => HandleEvent::class, 'command' => $command],
-        ]));
+        $this->queueAs20(new Posted($post, User::query()->findOrFail(1)));
 
         $this->work();
         $this->assertCount(0, $this->requests);

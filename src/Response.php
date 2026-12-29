@@ -125,9 +125,10 @@ class Response
 
     protected function userUrl(User $user): string
     {
-        return $this->urlGenerator->to('forum')->route('user', [
-            'username' => resolve(SlugManager::class)->forResource(User::class)->toSlug($user),
-        ]);
+        $slug = resolve(SlugManager::class)->forResource(User::class)->toSlug($user);
+
+        // Core inserts it as it is.
+        return $this->urlGenerator->to('forum')->route('user', ['username' => rawurlencode($slug)]);
     }
 
     public function getExtraText(): ?string
