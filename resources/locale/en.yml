@@ -96,12 +96,12 @@ fof-webhooks:
       extra_text_label: Extra text
       extra_text_help: Added to every message.
       max_post_content_length_label: Maximum post length
-      max_post_content_length_help: Longer posts are cut off after this many characters. Accented and non-Latin ones count as two or more.
+      max_post_content_length_help: Longer posts are cut off after this many characters.
       max_post_content_length_placeholder: No limit
       use_plain_text_label: Send posts as plain text
       use_plain_text_help: Removes most of the formatting from posts.
-      include_tags_label: Show the chosen tags
-      include_tags_help: Lists the tags chosen above in every message, whichever of them the discussion has.
+      include_tags_label: Show the matching tags
+      include_tags_help: Lists which of the tags chosen above the discussion has.
 
     errors:
       load_failed: The webhooks could not be loaded.
@@ -121,7 +121,7 @@ fof-webhooks:
       service_help:
         discord: "In Discord, open the channel's settings, then Integrations and Webhooks. Create a webhook and copy its URL."
         slack: "In Slack, add an incoming webhook for the channel and copy its URL. Other services that accept Slack's format work too."
-        microsoft-teams: "In Microsoft Teams, add an Incoming Webhook connector to the channel and copy its URL."
+        microsoft-teams: "In Microsoft Teams, open Workflows, choose the template \"Send webhook alerts to a channel\" and copy the webhook URL it gives you."
 
       services:
         discord: Discord
