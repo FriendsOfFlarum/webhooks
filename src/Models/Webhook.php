@@ -18,6 +18,7 @@ use Flarum\Tags\Tag;
 use Flarum\User\Guest;
 use FoF\Webhooks\Adapters\Adapters;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Stringable;
 
 /**
  * @property string      $id
@@ -41,6 +42,8 @@ class Webhook extends AbstractModel
      * {@inheritdoc}
      */
     protected $table = 'webhooks';
+
+    protected $casts = ['tag_id' => 'array'];
 
     /**
      * @param string $service
@@ -100,14 +103,20 @@ class Webhook extends AbstractModel
         return !$group || $group->id === Group::GUEST_ID;
     }
 
+    /**
+     * Receivers' answers can have any length and encoding, and PostgreSQL refuses what doesn't fit the column.
+     */
+    public function setErrorAttribute(Stringable|string|null $value): void
+    {
+        $this->attributes['error'] = $value === null
+            ? null
+            : mb_substr(str_replace("\0", '', mb_scrub((string) $value, 'UTF-8')), 0, 255);
+    }
+
     public function getTagIdAttribute(mixed $value): array
     {
         if (is_numeric($value)) {
             return [$value];
-        }
-
-        if (is_array($value)) {
-            return $value;
         }
 
         if (!$value) {

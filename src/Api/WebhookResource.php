@@ -33,8 +33,8 @@ class WebhookResource extends AbstractDatabaseResource
     public function fields(): array
     {
         return [
-            Schema\Str::make('service')->writable()->requiredOnCreate(),
-            Schema\Str::make('url')->rule('url')->writable()->requiredOnCreate(),
+            Schema\Str::make('service')->maxLength(255)->writable()->requiredOnCreate(),
+            Schema\Str::make('url')->rule('url')->maxLength(511)->writable()->requiredOnCreate(),
             Schema\Str::make('error'),
 
             Schema\Attribute::make('events')
@@ -43,13 +43,13 @@ class WebhookResource extends AbstractDatabaseResource
                 ->writable(),
 
             Schema\Number::make('groupId')->rule('in:1,2')->nullable()->writable(),
-            Schema\Arr::make('tagId')->rule('exists:tags,id')->nullable()->writable(),
-            Schema\Str::make('extraText')->default('')->nullable()->writable(),
-            Schema\Str::make('name')->default('')->nullable()->writable(),
+            Schema\Arr::make('tagId')->rule('list')->rule('exists:tags,id')->nullable()->writable(),
+            Schema\Str::make('extraText')->maxLength(256)->default('')->nullable()->writable(),
+            Schema\Str::make('name')->maxLength(128)->default('')->nullable()->writable(),
 
             Schema\Boolean::make('usePlainText')->default(false)->writable(),
             Schema\Boolean::make('includeTags')->default(false)->writable(),
-            Schema\Number::make('maxPostContentLength')->min(0)->nullable()->writable(),
+            Schema\Integer::make('maxPostContentLength')->rule('numeric')->min(0)->max(2147483647)->nullable()->writable(),
 
             Schema\Boolean::make('isValid')
                 ->get(fn (Webhook $model) => $model->isValid()),

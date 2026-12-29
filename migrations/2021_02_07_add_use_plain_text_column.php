@@ -12,5 +12,5 @@
 use Flarum\Database\Migration;
 
 return Migration::addColumns('webhooks', [
-    'use_plain_text' => ['boolean'],
+    'use_plain_text' => ['boolean', 'default' => false],
 ]);
