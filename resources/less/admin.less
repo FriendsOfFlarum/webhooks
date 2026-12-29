@@ -29,11 +29,12 @@
 
   .Webhook-input {
     display: flex;
+    align-items: flex-start;
     gap: 10px;
 
     .Webhook-url {
       flex: 1 1 0;
-      min-width: 0;
+      min-width: 200px;
 
       &::placeholder {
         font-style: italic;
@@ -62,7 +63,7 @@
       }
 
       .Webhook-tags {
-        flex-grow: 1;
+        flex: 1 1 0;
       }
     }
   }

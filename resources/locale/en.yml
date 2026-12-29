@@ -53,6 +53,7 @@ fof-webhooks:
       item:
         service_label: Service
         url_label: Webhook URL
+        tags_label: Tags
         tag_any_label: Any Tag
         edit_tooltip: Edit webhook settings
         delete_tooltip: Delete webhook

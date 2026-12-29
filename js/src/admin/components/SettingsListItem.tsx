@@ -2,7 +2,7 @@ import type Mithril from 'mithril';
 
 import app from 'flarum/admin/app';
 import Component, { type ComponentAttrs } from 'flarum/common/Component';
-import Alert from 'flarum/common/components/Alert';
+import Alert, { type AlertAttrs } from 'flarum/common/components/Alert';
 import Button from 'flarum/common/components/Button';
 import Select from 'flarum/common/components/Select';
 import Tooltip from 'flarum/common/components/Tooltip';
@@ -17,28 +17,30 @@ import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
 import type Tag from 'ext:flarum/tags/common/models/Tag';
 
 import type Webhook from '../models/Webhook';
-import validationMessage from '../utils/validationMessage';
 
 export type TagsStatus = 'disabled' | 'loading' | 'loaded' | 'failed';
+
+export interface FailedSave {
+  value: unknown;
+  alert: AlertAttrs | null;
+}
 
 export interface SettingsListItemAttrs extends ComponentAttrs {
   webhook: Webhook;
   services: Record<string, string>;
   tagsStatus: TagsStatus;
-  ondelete: (webhook: Webhook) => void;
 }
 
 export default class SettingsListItem extends Component<SettingsListItemAttrs> {
-  /** What is typed in the URL field, which is saved once the field changes. */
   url!: Stream<string>;
 
-  /** Values being saved, by attribute. */
   pending: Record<string, { value: unknown }> = {};
 
-  /** Why the API refused a value, by attribute. */
-  saveErrors: Record<string, string> = {};
+  /** Kept here, as core's alert goes away once the next request starts. */
+  failedSaves: Record<string, FailedSave> = {};
 
   deleting = false;
+  protected removed = false;
 
   protected readonly saveErrorId = generateElementId();
 
@@ -46,6 +48,12 @@ export default class SettingsListItem extends Component<SettingsListItemAttrs> {
     super.oninit(vnode);
 
     this.url = Stream(this.attrs.webhook.url());
+  }
+
+  onremove(vnode: Mithril.VnodeDOM<SettingsListItemAttrs, this>) {
+    super.onremove(vnode);
+
+    this.removed = true;
   }
 
   view() {
@@ -68,7 +76,7 @@ export default class SettingsListItem extends Component<SettingsListItemAttrs> {
         value={this.pending.service?.value ?? webhook.service()}
         onchange={(service: string) => this.save('service', service)}
         aria-label={extractText(app.translator.trans('fof-webhooks.admin.settings.item.service_label'))}
-        {...this.errorAttrs('service')}
+        disabled={this.deleting}
       />,
       50
     );
@@ -83,9 +91,11 @@ export default class SettingsListItem extends Component<SettingsListItemAttrs> {
         onchange={this.saveUrl.bind(this)}
         // Not `disabled`, which would take the focus away from the field.
         readonly={!!this.pending.url}
+        disabled={this.deleting}
         placeholder={extractText(app.translator.trans('fof-webhooks.admin.settings.help.url'))}
         aria-label={extractText(app.translator.trans('fof-webhooks.admin.settings.item.url_label'))}
-        {...this.errorAttrs('url')}
+        aria-invalid={this.failedSaves.url ? 'true' : undefined}
+        aria-describedby={this.failedSaves.url ? this.failedSaveId('url') : undefined}
       />,
       40
     );
@@ -97,7 +107,7 @@ export default class SettingsListItem extends Component<SettingsListItemAttrs> {
     items.add(
       'edit',
       <Tooltip text={app.translator.trans('fof-webhooks.admin.settings.item.edit_tooltip')}>
-        <Button className="Button Button--icon Webhook-button" icon="fas fa-edit" onclick={this.edit.bind(this)} />
+        <Button className="Button Button--icon Webhook-button" icon="fas fa-edit" disabled={this.deleting} onclick={this.edit.bind(this)} />
       </Tooltip>,
       20
     );
@@ -119,12 +129,20 @@ export default class SettingsListItem extends Component<SettingsListItemAttrs> {
   }
 
   tagsButton(): Mithril.Children {
-    const { tagsStatus } = this.attrs;
+    const action = extractText(app.translator.trans('fof-webhooks.admin.settings.item.edit_tags_button'));
+    const tags = this.knownTags();
+    const label = this.tagsButtonLabel();
+    const selection = tags.length ? tags.map((tag) => tag.name()).join(', ') : extractText(label);
 
     return (
-      <Tooltip text={app.translator.trans('fof-webhooks.admin.settings.item.edit_tags_button')}>
-        <Button className="Button Webhook-tags" loading={!!this.pending.tagId} disabled={tagsStatus !== 'loaded'} onclick={this.editTags.bind(this)}>
-          {this.tagsButtonLabel()}
+      <Tooltip text={action} ariaLabel={selection === action ? action : `${selection}, ${action}`}>
+        <Button
+          className="Button Webhook-tags"
+          loading={!!this.pending.tagId}
+          disabled={this.attrs.tagsStatus !== 'loaded' || this.deleting}
+          onclick={this.editTags.bind(this)}
+        >
+          {label}
         </Button>
       </Tooltip>
     );
@@ -145,7 +163,6 @@ export default class SettingsListItem extends Component<SettingsListItemAttrs> {
     const items = new ItemList<Mithril.Children>();
     const { webhook, services, tagsStatus } = this.attrs;
     const service = webhook.service();
-    const saveErrors = Object.values(this.saveErrors);
 
     const add = (key: string, content: Mithril.Children, priority: number, attrs: Mithril.Attributes = {}) =>
       items.add(
@@ -156,15 +173,13 @@ export default class SettingsListItem extends Component<SettingsListItemAttrs> {
         priority
       );
 
-    if (saveErrors.length) {
-      add('saveErrors', saveErrors.join(' '), 40, { id: this.saveErrorId, role: 'alert' });
-    }
+    Object.keys(this.failedSaves).forEach((attribute) => items.add(`failedSave-${attribute}`, this.failedSaveAlert(attribute), 40));
 
     if (!webhook.events().length) {
       add('disabled', app.translator.trans('fof-webhooks.admin.settings.help.disabled'), 30, { type: undefined });
     }
 
-    // Written by the receiving service, not by us.
+    // Text to show as it is, not a translation key.
     if (webhook.error()) {
       add('deliveryError', webhook.error(), 20);
     }
@@ -182,8 +197,35 @@ export default class SettingsListItem extends Component<SettingsListItemAttrs> {
     return items;
   }
 
-  protected errorAttrs(attribute: string): Mithril.Attributes {
-    return this.saveErrors[attribute] ? { 'aria-invalid': 'true', 'aria-describedby': this.saveErrorId } : {};
+  failedSaveAlert(attribute: string): Mithril.Children {
+    const { alert } = this.failedSaves[attribute];
+
+    return (
+      <Alert
+        {...alert}
+        id={this.failedSaveId(attribute)}
+        className="Webhook-error Webhook-saveError"
+        role="alert"
+        title={this.attributeLabel(attribute)}
+        controls={[
+          <Button className="Button Button--link Webhook-retry" disabled={this.deleting} onclick={this.retry.bind(this, attribute)}>
+            {app.translator.trans('fof-webhooks.admin.settings.retry_button')}
+          </Button>,
+          ...((alert?.controls || []) as Mithril.Vnode[]),
+        ]}
+        ondismiss={this.dismiss.bind(this, attribute)}
+      />
+    );
+  }
+
+  protected attributeLabel(attribute: string): Mithril.Children {
+    const labels: Record<string, string> = { service: 'service_label', url: 'url_label', tagId: 'tags_label' };
+
+    return attribute in labels ? app.translator.trans(`fof-webhooks.admin.settings.item.${labels[attribute]}`) : null;
+  }
+
+  protected failedSaveId(attribute: string): string {
+    return `${this.saveErrorId}-${attribute}`;
   }
 
   protected knownTags(): Tag[] {
@@ -208,38 +250,51 @@ export default class SettingsListItem extends Component<SettingsListItemAttrs> {
   async saveUrl() {
     await this.save('url', this.url());
 
-    this.url(this.attrs.webhook.url());
+    if (!this.failedSaves.url) this.url(this.attrs.webhook.url());
+  }
+
+  retry(attribute: string) {
+    const failed = this.failedSaves[attribute];
+
+    // Leaving the URL field for the button may have saved a newer value already.
+    if (failed) this.save(attribute, failed.value);
+  }
+
+  dismiss(attribute: string) {
+    delete this.failedSaves[attribute];
+
+    if (attribute === 'url') this.url(this.attrs.webhook.url());
   }
 
   async save(attribute: string, value: unknown) {
     const pending = { value };
 
     this.pending[attribute] = pending;
-    delete this.saveErrors[attribute];
+    delete this.failedSaves[attribute];
 
     try {
-      await this.attrs.webhook.save({ [attribute]: value }, { errorHandler: this.onSaveError.bind(this, attribute) });
+      await this.attrs.webhook.save({ [attribute]: value }, { errorHandler: this.onSaveError.bind(this, attribute, pending) });
     } catch {
-      // Shown by `onSaveError()` or core's alert.
+      // Shown by `onSaveError()`.
     }
 
-    // A newer value may be waiting for its turn.
     if (this.pending[attribute] === pending) delete this.pending[attribute];
 
     m.redraw();
   }
 
-  protected onSaveError(attribute: string, error: RequestError): void | false {
-    const message = validationMessage(error);
+  protected onSaveError(attribute: string, pending: { value: unknown }, error: RequestError): void | false {
+    // Leaves it to core's alert once this row is gone.
+    if (this.removed) return false;
 
-    // Leaves anything but a validation error to core's alert.
-    if (!message) return false;
+    // A newer value is waiting for its turn.
+    if (this.pending[attribute] !== pending) return;
 
-    this.saveErrors[attribute] = message;
+    this.failedSaves[attribute] = { value: pending.value, alert: error.alert };
   }
 
   async delete() {
-    const { webhook, services, ondelete } = this.attrs;
+    const { webhook, services } = this.attrs;
 
     const confirmed = await app.confirm({
       message: app.translator.trans('fof-webhooks.admin.settings.item.delete_confirm_alert', {
@@ -255,20 +310,16 @@ export default class SettingsListItem extends Component<SettingsListItemAttrs> {
     m.redraw();
 
     try {
-      await webhook.delete({}, { errorHandler: (error: RequestError) => (this.isGone(error) ? undefined : false) });
-      ondelete(webhook);
+      await webhook.delete({}, { errorHandler: (error: RequestError) => (error.status === 404 ? undefined : false) });
     } catch (error) {
-      if (this.isGone(error as RequestError)) ondelete(webhook);
+      // Already deleted elsewhere, so there's nothing left to manage here either.
+      if ((error as RequestError).status === 404) {
+        webhook.exists = false;
+        app.store.remove(webhook);
+      }
     }
 
     this.deleting = false;
     m.redraw();
-  }
-
-  /**
-   * Whether another admin has already deleted the webhook.
-   */
-  protected isGone(error: RequestError): boolean {
-    return error.status === 404;
   }
 }

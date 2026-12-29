@@ -2,7 +2,7 @@ import type Mithril from 'mithril';
 
 import app from 'flarum/admin/app';
 import ExtensionPage, { type ExtensionPageAttrs } from 'flarum/admin/components/ExtensionPage';
-import Alert from 'flarum/common/components/Alert';
+import Alert, { type AlertAttrs } from 'flarum/common/components/Alert';
 import Button from 'flarum/common/components/Button';
 import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
 import Placeholder from 'flarum/common/components/Placeholder';
@@ -15,7 +15,6 @@ import Stream from 'flarum/common/utils/Stream';
 
 import SettingsListItem, { type TagsStatus } from './SettingsListItem';
 import type Webhook from '../models/Webhook';
-import validationMessage from '../utils/validationMessage';
 
 export default class WebhooksPage extends ExtensionPage {
   services!: Record<string, string>;
@@ -31,7 +30,7 @@ export default class WebhooksPage extends ExtensionPage {
     service: Stream<string>;
     url: Stream<string>;
     loading: boolean;
-    error: string | null;
+    error: AlertAttrs | null;
   };
 
   protected readonly newWebhookErrorId = generateElementId();
@@ -118,26 +117,21 @@ export default class WebhooksPage extends ExtensionPage {
       return items;
     }
 
-    if (this.tagsStatus === 'failed') {
-      items.add('tagsError', this.tagsError(), 30);
-    }
+    // An empty slot rather than none, so the rows aren't drawn anew when it fills.
+    items.add('tagsError', this.tagsStatus === 'failed' ? this.tagsError() : null, 30);
 
-    items.add('list', <div className="Webhooks--Container">{this.webhooks.map(this.webhookRow.bind(this))}</div>, 20);
+    items.add(
+      'list',
+      <div className="Webhooks--Container">{this.webhooks.filter((webhook) => webhook.exists).map(this.webhookRow.bind(this))}</div>,
+      20
+    );
     items.add('create', this.createForm(), 10);
 
     return items;
   }
 
   webhookRow(webhook: Webhook): Mithril.Children {
-    return (
-      <SettingsListItem
-        key={webhook.id()}
-        webhook={webhook}
-        services={this.services}
-        tagsStatus={this.tagsStatus}
-        ondelete={this.removeWebhook.bind(this)}
-      />
-    );
+    return <SettingsListItem key={webhook.id()} webhook={webhook} services={this.services} tagsStatus={this.tagsStatus} />;
   }
 
   loadError(): Mithril.Children {
@@ -174,9 +168,7 @@ export default class WebhooksPage extends ExtensionPage {
         <div className="Webhook-input">{this.newWebhookItems().toArray()}</div>
 
         {!!this.newWebhook.error && (
-          <Alert id={this.newWebhookErrorId} className="Webhook-error" type="error" role="alert" dismissible={false}>
-            {this.newWebhook.error}
-          </Alert>
+          <Alert {...this.newWebhook.error} id={this.newWebhookErrorId} className="Webhook-error" role="alert" dismissible={false} />
         )}
       </form>
     );
@@ -202,6 +194,7 @@ export default class WebhooksPage extends ExtensionPage {
         className="FormControl Webhook-url"
         type="url"
         required
+        readonly={this.newWebhook.loading}
         placeholder={extractText(app.translator.trans('fof-webhooks.admin.settings.help.url'))}
         aria-label={extractText(app.translator.trans('fof-webhooks.admin.settings.item.url_label'))}
         aria-invalid={this.newWebhook.error ? 'true' : undefined}
@@ -250,13 +243,9 @@ export default class WebhooksPage extends ExtensionPage {
   }
 
   protected onCreateError(error: RequestError): void | false {
-    this.newWebhook.error = validationMessage(error);
-
     // Leaves anything but a validation error to core's alert.
-    if (!this.newWebhook.error) return false;
-  }
+    if (error.status !== 422) return false;
 
-  removeWebhook(webhook: Webhook) {
-    this.webhooks = this.webhooks.filter((other) => other !== webhook);
+    this.newWebhook.error = error.alert;
   }
 }

@@ -27,13 +27,15 @@ const { controlItems } = SettingsListItem.prototype;
 
 let webhooks: ReturnType<typeof webhookData>[];
 
-/** The API with everything working, for tests to override parts of. */
 const api = ({ method, url, body }: any): any => {
   if (method === 'GET') return { body: { data: url.endsWith('/tags') ? [tagData('5', 'News')] : webhooks } };
-  if (method === 'POST') return { status: 201, body: { data: webhookData('9', { ...body.attributes, events: [] }) } };
-  if (method === 'DELETE') return { status: 204 };
+  // Updates are sent as a POST too, with the method in a header.
+  if (!body.id) return { status: 201, body: { data: webhookData('9', { ...body.attributes, events: [] }) } };
 
-  return { body: { data: webhookData(body.id, body.attributes) } };
+  const webhook = webhooks.find(({ id }) => id === body.id)!;
+  Object.assign(webhook.attributes, body.attributes);
+
+  return { body: { data: webhook } };
 };
 
 beforeEach(() => {
@@ -97,6 +99,23 @@ describe('loading', () => {
     expect(page.textContent).not.toContain('errors.tag_invalid');
   });
 
+  test('tags that fail to load late leave a URL being typed alone', async () => {
+    let failTags!: () => void;
+    onRequest((request) =>
+      request.url.endsWith('/tags') ? new Promise((resolve) => (failTags = () => resolve({ status: 500 }))) : api(request)
+    );
+    const page = await open();
+    const url = page.querySelector<HTMLInputElement>('[data-webhook-id="1"] .Webhook-url')!;
+    input(url, 'https://example.invalid/typ');
+
+    failTags();
+    await settle();
+
+    expect(page.textContent).toContain('errors.tags_load_failed');
+    expect(page.querySelector('[data-webhook-id="1"] .Webhook-url')).toBe(url);
+    expect(url.value).toBe('https://example.invalid/typ');
+  });
+
   test('without Tags, no tags are requested or offered', async () => {
     (flarum.extensions as any) = {};
     const page = await open();
@@ -122,6 +141,15 @@ describe('adding', () => {
     expect(createForm(page).querySelector<HTMLInputElement>('.Webhook-url')!.value).toBe('');
   });
 
+  test('the URL cannot be replaced while it is being saved', async () => {
+    const page = await open();
+    onRequest(() => new Promise(() => {}));
+    submit(createForm(page));
+    await settle();
+
+    expect(createForm(page).querySelector<HTMLInputElement>('.Webhook-url')!.readOnly).toBe(true);
+  });
+
   test('a refused webhook keeps what was typed and says why', async () => {
     const page = await open();
     onRequest(() => invalid('url', 'Not a webhook URL.'));
@@ -142,6 +170,8 @@ describe('a row', () => {
   const row = (page: Element) => page.querySelector('[data-webhook-id="1"]')!;
   const url = (page: Element) => row(page).querySelector<HTMLInputElement>('.Webhook-url')!;
 
+  const failure = (page: Element) => row(page).querySelector('.Webhook-saveError');
+
   test('saves a changed URL', async () => {
     const page = await open();
     change(url(page), 'https://example.invalid/changed');
@@ -154,14 +184,60 @@ describe('a row', () => {
   test.each([
     ['refused', invalid('url', 'Not a webhook URL.')],
     ['failed', { status: 500 }],
-  ])('a %s save goes back to the saved URL', async (_, reply) => {
+  ])('a %s URL is kept with the reason, and can be saved again', async (_, reply) => {
     const page = await open();
     onRequest(() => reply);
+    change(url(page), 'https://example.invalid/new');
+    await settle();
+
+    expect(url(page).value).toBe('https://example.invalid/new');
+    expect(url(page).getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(url(page).getAttribute('aria-describedby')!)!.textContent).toContain(
+      reply.status === 422 ? 'Not a webhook URL.' : 'Something went wrong'
+    );
+
+    onRequest(api);
+    failure(page)!.querySelector<HTMLElement>('.Webhook-retry')!.click();
+    await settle();
+
+    expect(webhooks[0].attributes.url).toBe('https://example.invalid/new');
+    expect(url(page).getAttribute('aria-invalid')).toBeNull();
+    expect(failure(page)).toBeNull();
+  });
+
+  test('dismissing a failed save goes back to the saved URL', async () => {
+    const page = await open();
+    onRequest(() => invalid('url', 'Not a webhook URL.'));
     change(url(page), 'https://example.invalid/rejected');
+    await settle();
+    failure(page)!.querySelector<HTMLElement>('.Alert-dismiss')!.click();
     await settle();
 
     expect(url(page).value).toBe('https://example.invalid/1');
-    expect(row(page).textContent!.includes('Not a webhook URL.')).toBe(reply.status === 422);
+    expect(failure(page)).toBeNull();
+  });
+
+  test('a failed save stays visible when the next one succeeds', async () => {
+    const page = await open();
+    onRequest((request) => (request.body?.attributes.url ? { status: 500 } : api(request)));
+    change(url(page), 'https://example.invalid/new');
+    change(row(page).querySelector('select'), 'slack');
+    await settle();
+
+    expect(webhooks[0].attributes.service).toBe('slack');
+    expect(failure(page)!.textContent).toContain('Something went wrong');
+    expect(failure(page)!.textContent).toContain('item.url_label');
+  });
+
+  test('a refusal of a value that has since been changed is not shown', async () => {
+    const page = await open();
+    onRequest((request) => (request.body?.attributes.service === 'slack' ? invalid('service', 'Not that one.') : api(request)));
+    change(row(page).querySelector('select'), 'slack');
+    change(row(page).querySelector('select'), 'microsoft-teams');
+    await settle();
+
+    expect(webhooks[0].attributes.service).toBe('microsoft-teams');
+    expect(failure(page)).toBeNull();
   });
 
   test('a redraw does not undo what is being typed', async () => {
@@ -175,7 +251,16 @@ describe('a row', () => {
   test('every control has an accessible name', async () => {
     const page = await open();
 
-    page.querySelectorAll('.Webhooks select, .Webhooks input').forEach((field) => expect(field.getAttribute('aria-label')).toBeTruthy());
+    const names = (id: string) =>
+      Array.from(page.querySelectorAll(`[data-webhook-id="${id}"] :is(select, input, button)`)).map((control) => control.getAttribute('aria-label'));
+    const item = 'fof-webhooks.admin.settings.item';
+
+    const edit = [`${item}.edit_tooltip`, `${item}.delete_tooltip`];
+    expect(names('1')).toEqual([`${item}.service_label`, `${item}.url_label`, `${item}.tag_any_label, ${item}.edit_tags_button`, ...edit]);
+    expect(names('2')).toEqual([`${item}.service_label`, `${item}.url_label`, `News, ${item}.edit_tags_button`, ...edit]);
+    createForm(page)
+      .querySelectorAll('select, input')
+      .forEach((field) => expect(field.getAttribute('aria-label')).toBeTruthy());
   });
 
   test('shows the text of a delivery error without translating it', async () => {
@@ -220,8 +305,40 @@ describe('deleting', () => {
     await settle();
 
     expect(rows(page)).toEqual(left);
+    expect(!!app.store.getById('fof-webhooks', '1')).toBe(left.includes('1'));
     expect(writes()).toHaveLength(confirmed ? 1 : 0);
   });
+});
+
+test('a webhook whose deletion finishes after the page was opened again goes away', async () => {
+  jest.spyOn(app, 'confirm').mockResolvedValue(true);
+  const page = await open();
+  let answer!: () => void;
+  onRequest((request) => (request.body?.id || request.method === 'GET' ? api(request) : new Promise((resolve) => (answer = () => resolve({ status: 204 })))));
+  page.querySelector<HTMLElement>('[data-webhook-id="1"] .Button--danger')!.click();
+  await settle();
+  unmount();
+
+  const reopened = await open();
+  expect(rows(reopened)).toEqual(['1', '2']);
+  answer();
+  await settle();
+  expect(rows(reopened)).toEqual(['2']);
+});
+
+test('a webhook being deleted cannot be changed', async () => {
+  jest.spyOn(app, 'confirm').mockResolvedValue(true);
+  const page = await open();
+  onRequest(() => ({ status: 500 }));
+  change(page.querySelector('[data-webhook-id="1"] .Webhook-url'), 'https://example.invalid/new');
+  await settle();
+  onRequest(() => new Promise(() => {}));
+  page.querySelector<HTMLElement>('[data-webhook-id="1"] .Button--danger')!.click();
+  await settle();
+
+  const controls = page.querySelectorAll('[data-webhook-id="1"] .Webhook-input > *');
+  expect(controls).toHaveLength(5);
+  expect(page.querySelectorAll('[data-webhook-id="1"] :is(select, input, button:not(.loading, .Alert-dismiss)):enabled')).toHaveLength(0);
 });
 
 test('the debug setting is registered', async () => {

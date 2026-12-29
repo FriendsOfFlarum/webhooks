@@ -1,8 +1,10 @@
 import { jest } from '@jest/globals';
 import bootstrapAdmin from '@flarum/jest-config/src/bootstrap/admin';
 import app from 'flarum/admin/app';
+import type { SavedModelData } from 'flarum/common/Model';
+import type { ApiPayloadPlural, ApiPayloadSingle } from 'flarum/common/Store';
 import patchMithril from 'flarum/common/utils/patchMithril';
-import RequestError from 'flarum/common/utils/RequestError';
+import RequestError, { type InternalFlarumRequestOptions } from 'flarum/common/utils/RequestError';
 import TagListState from 'ext:flarum/tags/common/states/TagListState';
 import Tag from 'ext:flarum/tags/common/models/Tag';
 
@@ -15,7 +17,6 @@ export const POSTED = 'Flarum\\Post\\Event\\Posted';
 type Reply = { status?: number; body?: unknown };
 type Request = { method: string; url: string; body?: any };
 
-/** Answers every API request. Replace it to make a request fail or wait. */
 let respond: (request: Request) => Reply | Promise<Reply>;
 
 export const requests: Request[] = [];
@@ -24,10 +25,9 @@ export function onRequest(callback: typeof respond) {
   respond = callback;
 }
 
-/** Requests that changed something. */
 export const writes = () => requests.filter(({ method }) => method !== 'GET');
 
-export const webhookData = (id: string, attributes: Record<string, unknown> = {}) => ({
+export const webhookData = (id: string, attributes: Record<string, unknown> = {}): SavedModelData & { attributes: Record<string, unknown> } => ({
   type: 'fof-webhooks',
   id,
   attributes: {
@@ -58,7 +58,7 @@ export const invalid = (attribute: string, detail: string): Reply => ({
   body: { errors: [{ status: '422', detail, source: { pointer: `/data/attributes/${attribute}` } }] },
 });
 
-const group = (id: string, name: string) => ({ type: 'groups', id, attributes: { nameSingular: name, namePlural: `${name}s`, icon: null } });
+const group = (id: string, name: string): SavedModelData => ({ type: 'groups', id, attributes: { nameSingular: name, namePlural: `${name}s`, icon: null } });
 
 export function bootstrap() {
   // The Jest preset leaves out the forum's `bidi` attribute.
@@ -84,7 +84,7 @@ export function bootstrap() {
   app.bootExtensions({ 'fof-webhooks': { extend: extenders as any } });
   app.boot();
   app.store.models.tags = Tag;
-  app.store.pushPayload({ data: [group('1', 'Admin'), group('2', 'Guest'), group('3', 'Member')] } as any);
+  app.store.pushPayload({ data: [group('1', 'Admin'), group('2', 'Guest'), group('3', 'Member')] } as ApiPayloadPlural);
 }
 
 export function reset() {
@@ -94,8 +94,8 @@ export function reset() {
   app.alerts.clear();
   (flarum.extensions as any) = { 'flarum-tags': {} };
 
-  jest.spyOn(m, 'request').mockImplementation((async (options: any) => {
-    const request = { method: options.method, url: options.url, body: options.body?.data };
+  jest.spyOn(m, 'request').mockImplementation((async (options: InternalFlarumRequestOptions<unknown>) => {
+    const request = { method: options.method!, url: options.url, body: (options.body as { data?: unknown } | undefined)?.data };
     requests.push(request);
 
     const { status = 200, body = null } = await respond(request);
@@ -106,9 +106,8 @@ export function reset() {
   }) as any);
 }
 
-export const pushWebhook = (id = '1', attributes = {}) => app.store.pushPayload<Webhook>({ data: webhookData(id, attributes) } as any);
+export const pushWebhook = (id = '1', attributes = {}) => app.store.pushPayload<Webhook>({ data: webhookData(id, attributes) } as ApiPayloadSingle);
 
-/** Lets answered requests settle, and draws the result. */
 export async function settle() {
   await new Promise((resolve) => setTimeout(resolve, 5));
   m.redraw.sync();

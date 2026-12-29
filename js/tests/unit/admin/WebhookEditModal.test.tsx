@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import app from 'flarum/admin/app';
 import { extend } from 'flarum/common/extend';
 import Stream from 'flarum/common/utils/Stream';
 
@@ -37,11 +38,13 @@ afterEach(() => {
   Object.assign(WebhookEditModal.prototype, { fields, submitData });
 });
 
+const mountModal = (webhook: Webhook) =>
+  mount(() => <WebhookEditModal webhook={webhook} state={app.modal} animateShow={() => {}} animateHide={animateHide} />);
+
 const open = (attributes = {}): { modal: HTMLElement; webhook: Webhook } => {
   const webhook = pushWebhook('1', attributes);
-  const attrs: any = { webhook, state: { modal: null }, animateShow: () => {}, animateHide };
 
-  return { webhook, modal: mount(() => <WebhookEditModal {...attrs} />) };
+  return { webhook, modal: mountModal(webhook) };
 };
 
 const field = (modal: Element, name: string) => modal.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
@@ -96,6 +99,39 @@ describe('saving', () => {
 
     expect(writes().map(({ body }) => body.attributes)).toEqual([{ maxPostContentLength: 50 }]);
     expect(animateHide).toHaveBeenCalledTimes(1);
+  });
+
+  test('a change made while saving keeps the modal open', async () => {
+    let answer!: () => void;
+    onRequest(({ body }) => new Promise((resolve) => (answer = () => resolve({ body: { data: webhookData('1', body.attributes) } }))));
+    const { modal } = open();
+    type(field(modal, 'name'), 'Bot');
+    submit(modal);
+    await settle();
+    type(field(modal, 'extraText'), 'Later');
+    answer();
+    await settle();
+
+    expect(animateHide).not.toHaveBeenCalled();
+    expect(field(modal, 'extraText').value).toBe('Later');
+
+    submit(modal);
+    await settle();
+    expect(writes()[1].body.attributes).toEqual({ extraText: 'Later' });
+  });
+
+  test('an event that fails to save first keeps the modal open, with the reason', async () => {
+    onRequest(({ body }) => (body.attributes.events ? { status: 500 } : { body: { data: webhookData('1', body.attributes) } }));
+    const { modal, webhook } = open();
+    event(modal, 'flarum.post').click();
+    type(field(modal, 'name'), 'Bot');
+    submit(modal);
+    await settle();
+
+    expect(webhook.name()).toBe('Bot');
+    expect(animateHide).not.toHaveBeenCalled();
+    expect(modal.querySelector('.Modal-alert')).not.toBeNull();
+    expect(button(modal).disabled).toBe(true);
   });
 
   test('a refused value stays in its field, with the reason in the modal', async () => {
@@ -189,6 +225,50 @@ describe('events', () => {
 
     expect(event(modal, 'flarum.post').checked).toBe(false);
     expect(modal.querySelector('.Modal-alert')).not.toBeNull();
+
+    onRequest(({ body }) => ({ body: { data: webhookData('1', body.attributes) } }));
+    event(modal, 'flarum.post').click();
+    await settle();
+
+    expect(event(modal, 'flarum.post').checked).toBe(true);
+    expect(modal.querySelector('.Modal-alert')).toBeNull();
+  });
+
+  test('a failed change is not sent again with the next one', async () => {
+    onRequest(({ body }) =>
+      body.attributes.events.includes(STARTED) ? { status: 500 } : { body: { data: webhookData('1', body.attributes) } }
+    );
+    const { modal, webhook } = open({ events: [] });
+    event(modal, 'flarum.discussion').click();
+    event(modal, 'flarum.post').click();
+    await settle();
+
+    expect(webhook.events()).toEqual([POSTED]);
+    expect(event(modal, 'flarum.discussion').checked).toBe(false);
+    expect(event(modal, 'flarum.post').checked).toBe(true);
+    expect(modal.querySelector('.Modal-alert')).not.toBeNull();
+  });
+
+  test('changes still being saved are there when the modal is opened again', async () => {
+    const answers: (() => void)[] = [];
+    onRequest(({ body }) => new Promise((resolve) => answers.push(() => resolve({ body: { data: webhookData('1', body.attributes) } }))));
+
+    const { modal, webhook } = open({ events: [] });
+    event(modal, 'flarum.discussion').click();
+    event(modal, 'flarum.post').click();
+    await settle();
+    unmount();
+
+    const reopened = mountModal(webhook);
+    expect(event(reopened, 'flarum.post').checked).toBe(true);
+
+    answers[0]();
+    await settle();
+    answers[1]();
+    await settle();
+
+    expect(webhook.events()).toEqual([STARTED, POSTED]);
+    expect(event(reopened, 'flarum.post').checked).toBe(true);
   });
 });
 

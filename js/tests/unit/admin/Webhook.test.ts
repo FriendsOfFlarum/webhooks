@@ -6,7 +6,6 @@ beforeEach(reset);
 test('overlapping saves wait for each other, so a late response or rollback cannot restore old values', async () => {
   const saved: Record<string, unknown> = {};
   onRequest(async ({ body }) => {
-    // The first one takes the longest, and fails.
     if (body.attributes.url) {
       await new Promise((resolve) => setTimeout(resolve, 20));
       return { status: 500 };

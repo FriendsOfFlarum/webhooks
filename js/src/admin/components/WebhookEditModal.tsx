@@ -42,10 +42,6 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
   maxPostContentLength!: Stream<string | number>;
   includeTags!: Stream<boolean>;
 
-  /** The events switched on, including changes still being saved. */
-  events!: string[];
-  savingEvents: string[] = [];
-
   protected initialData?: Record<string, unknown>;
 
   protected readonly groupButtonId = generateElementId();
@@ -62,8 +58,6 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     this.usePlainText = Stream(this.webhook.usePlainText());
     this.maxPostContentLength = Stream<string | number>(this.webhook.maxPostContentLength() ?? '');
     this.includeTags = Stream(this.webhook.includeTags());
-
-    this.events = this.webhook.events();
   }
 
   className() {
@@ -247,9 +241,6 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     return items;
   }
 
-  /**
-   * The available events by where they come from, e.g. `flarum.discussion`.
-   */
   groupEvents(): Record<string, WebhookEvent[]> {
     const groups: Record<string, WebhookEvent[]> = {};
 
@@ -269,17 +260,29 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     return (
       <div className="Webhook-eventGroup" role="group" aria-label={title}>
         <h3>{title}</h3>
-        {events.map(({ className, name }) => (
-          <Switch
-            state={this.events.includes(className)}
-            loading={this.savingEvents.includes(className)}
-            onchange={(enabled: boolean) => this.toggleEvent(className, enabled)}
-          >
-            {this.translate(group, name.toLowerCase(), name)}
-          </Switch>
-        ))}
+        {this.eventGroupSwitches(group, events).toArray()}
       </div>
     );
+  }
+
+  eventGroupSwitches(group: string, events: WebhookEvent[]): ItemList<Mithril.Children> {
+    const items = new ItemList<Mithril.Children>();
+    const selected = this.webhook.selectedEvents();
+
+    events.forEach(({ className, name }) =>
+      items.add(
+        className,
+        <Switch
+          state={selected.includes(className)}
+          loading={this.webhook.isSavingEvent(className)}
+          onchange={(enabled: boolean) => this.toggleEvent(className, enabled)}
+        >
+          {this.translate(group, name.toLowerCase(), name)}
+        </Switch>
+      )
+    );
+
+    return items;
   }
 
   /**
@@ -295,9 +298,6 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     return Object.keys(this.changedData()).length > 0;
   }
 
-  /**
-   * The value of every field, by API attribute.
-   */
   submitData(): Record<string, unknown> {
     return {
       extraText: this.extraText(),
@@ -318,40 +318,36 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     // Taken on the first draw rather than in `oninit()`, which other extensions add their fields after.
     this.initialData ??= data;
 
-    return Object.fromEntries(Object.entries(data).filter(([key, value]) => value !== this.initialData![key]));
+    return Object.fromEntries(Object.entries(data).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(this.initialData![key])));
   }
 
   onsubmit(e: SubmitEvent) {
     e.preventDefault();
 
-    this.loading = true;
+    const data = this.changedData();
 
-    this.webhook
-      .save(this.changedData(), { errorHandler: this.onerror.bind(this) })
-      .then(() => {
-        this.hide();
-        m.redraw();
-      })
-      .catch(() => {
-        this.loading = false;
-        m.redraw();
-      });
+    this.loading = true;
+    this.alertAttrs = null;
+
+    this.webhook.save(data, { errorHandler: this.onerror.bind(this) }).then(() => {
+      Object.assign(this.initialData!, data);
+
+      // An event change that was ahead in the queue may have failed.
+      if (this.isDirty() || this.alertAttrs) return this.loaded();
+
+      this.hide();
+      m.redraw();
+    }, this.loaded.bind(this));
   }
 
   async toggleEvent(className: string, enabled: boolean) {
-    this.events = enabled ? [...this.events, className] : this.events.filter((event) => event !== className);
-    this.savingEvents.push(className);
+    if (!this.webhook.isSavingEvents()) this.alertAttrs = null;
 
     try {
-      await this.webhook.save({ events: this.events }, { errorHandler: this.onerror.bind(this) });
+      await this.webhook.toggleEvent(className, enabled, { errorHandler: this.onerror.bind(this) });
     } catch {
       // Shown by `onerror()`.
     }
-
-    this.savingEvents.splice(this.savingEvents.indexOf(className), 1);
-
-    // Later changes were made on top of this one and are still on their way.
-    if (!this.savingEvents.length) this.events = this.webhook.events();
 
     m.redraw();
   }
