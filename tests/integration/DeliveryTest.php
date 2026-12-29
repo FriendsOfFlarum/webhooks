@@ -20,7 +20,6 @@ use Flarum\Group\Group;
 use Flarum\Post\Event\Posted;
 use Flarum\Post\Post;
 use Flarum\User\User;
-use FoF\Webhooks\Jobs\HandleEvent;
 use FoF\Webhooks\Models\Webhook;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;

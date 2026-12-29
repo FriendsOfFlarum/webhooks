@@ -121,7 +121,7 @@ class MessageTest extends DeliveryTestCase
                 'url'         => "$base/d/1/2",
                 'description' => "First & <second>\n**third**",
                 'author'      => ['name' => 'normal', 'url' => "$base/u/normal", 'icon_url' => null],
-                'color'       => 0x26de81,
+                'color'       => 0x26DE81,
                 'fields'      => [['name' => 'Tags', 'value' => 'Public tag']],
                 'timestamp'   => '2026-03-04T05:06:07+00:00',
                 'type'        => 'rich',
@@ -269,7 +269,7 @@ class MessageTest extends DeliveryTestCase
 
     public static function colors(): array
     {
-        return ['plain' => ['fed330', 0xfed330], 'with a hash' => ['#fed330', 0xfed330], 'black' => ['000000', 0], 'none' => [null, null]];
+        return ['plain' => ['fed330', 0xFED330], 'with a hash' => ['#fed330', 0xFED330], 'black' => ['000000', 0], 'none' => [null, null]];
     }
 
     #[Test]
@@ -580,9 +580,9 @@ class MessageTest extends DeliveryTestCase
 
         return match ($class) {
             DiscussionEvent\Renamed::class, UserEvent\Renamed::class => new $class($subject, 'old', $actor),
-            PostEvent\Revised::class => new $class($subject, $actor, 'Old'),
+            PostEvent\Revised::class  => new $class($subject, $actor, 'Old'),
             GroupEvent\Renamed::class => new $class($subject, 'Old', 'Olds', $actor),
-            default => new $class($subject, $actor),
+            default                   => new $class($subject, $actor),
         };
     }
 

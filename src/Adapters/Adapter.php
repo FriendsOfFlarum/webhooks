@@ -12,10 +12,10 @@
 namespace FoF\Webhooks\Adapters;
 
 use Carbon\Carbon;
+use Flarum\Forum\Branding\Branding;
 use Flarum\Foundation\Config;
 use Flarum\Foundation\ErrorHandling\LogReporter;
 use Flarum\Foundation\ErrorHandling\Reporter;
-use Flarum\Forum\Branding\Branding;
 use Flarum\Settings\SettingsRepositoryInterface;
 use FoF\Webhooks\Listener\TriggerListener;
 use FoF\Webhooks\Models\Webhook;
