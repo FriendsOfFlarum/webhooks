@@ -11,10 +11,9 @@ import extractText from 'flarum/common/utils/extractText';
 import ItemList from 'flarum/common/utils/ItemList';
 import type RequestError from 'flarum/common/utils/RequestError';
 
-import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
-
 import type Webhook from '../models/Webhook';
 import { serviceName, services } from '../utils/services';
+import { isDeleted, tagsText } from '../utils/tags';
 
 const SERVICE_ICONS: Record<string, string> = {
   discord: 'fab fa-discord',
@@ -24,7 +23,7 @@ const SERVICE_ICONS: Record<string, string> = {
 
 export interface WebhookListItemAttrs extends ComponentAttrs {
   webhook: Webhook;
-  tagsLoaded: boolean;
+  ondeleted?: () => void;
 }
 
 export default class WebhookListItem extends Component<WebhookListItemAttrs> {
@@ -34,7 +33,7 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
     const { webhook } = this.attrs;
 
     return (
-      <li className={classList('WebhookListItem', { 'WebhookListItem--paused': !webhook.events().length })} data-webhook-id={webhook.id()}>
+      <li className={classList('WebhookListItem', { 'WebhookListItem--paused': !webhook.activeEvents().length })} data-webhook-id={webhook.id()}>
         <span className="WebhookListItem-icon">
           <Icon name={this.icon()} />
         </span>
@@ -91,7 +90,7 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
 
     items.add(
       'events',
-      this.info('fas fa-bell', app.translator.trans('fof-webhooks.admin.webhooks.events_text', { count: webhook.events().length })),
+      this.info('fas fa-bell', app.translator.trans('fof-webhooks.admin.webhooks.events_text', { count: webhook.activeEvents().length })),
       30
     );
 
@@ -101,7 +100,7 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
       20
     );
 
-    if ('flarum-tags' in flarum.extensions) items.add('tags', this.info('fas fa-tags', this.tagsText()), 10);
+    if ('flarum-tags' in flarum.extensions) items.add('tags', this.info('fas fa-tags', tagsText(webhook.tagId())), 10);
 
     return items;
   }
@@ -115,21 +114,12 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
     );
   }
 
-  tagsText(): Mithril.Children {
-    const { webhook, tagsLoaded } = this.attrs;
-    const tags = webhook.tags();
-    const count = webhook.tagId().length;
-
-    if (!count) return app.translator.trans('fof-webhooks.admin.webhooks.any_tag_text');
-    if (tags.length && (tagsLoaded || tags.length === count)) return tagsLabel(tags);
-
-    return app.translator.trans('fof-webhooks.admin.webhooks.tags_text', { count });
-  }
-
   actionItems(): ItemList<Mithril.Children> {
     const items = new ItemList<Mithril.Children>();
     const name = this.fullTitle();
     const deleteLabel = app.translator.trans('fof-webhooks.admin.webhooks.delete_button');
+    // Until it is answered, the webhook holds values the server may yet refuse.
+    const saving = !this.deleting && this.attrs.webhook.pendingRequests > 0;
 
     items.add(
       'edit',
@@ -137,8 +127,7 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
         className="Button"
         icon="fas fa-pencil-alt"
         disabled={this.deleting}
-        // Until it is answered, the webhook holds values the server may yet refuse.
-        loading={!this.deleting && this.attrs.webhook.pendingRequests > 0}
+        loading={saving}
         aria-label={extractText(app.translator.trans('fof-webhooks.admin.webhooks.edit_a11y_label', { name }))}
         onclick={this.edit.bind(this)}
       >
@@ -150,7 +139,13 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
     items.add(
       'delete',
       <Tooltip text={deleteLabel} ariaLabel={extractText(app.translator.trans('fof-webhooks.admin.webhooks.delete_a11y_label', { name }))}>
-        <Button className="Button Button--icon Button--danger" icon="fas fa-trash" loading={this.deleting} onclick={this.delete.bind(this)} />
+        <Button
+          className="Button Button--icon Button--danger"
+          icon="fas fa-trash"
+          disabled={saving}
+          loading={this.deleting}
+          onclick={this.delete.bind(this)}
+        />
       </Tooltip>,
       10
     );
@@ -160,7 +155,7 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
 
   alertItems(): ItemList<Mithril.Children> {
     const items = new ItemList<Mithril.Children>();
-    const { webhook, tagsLoaded } = this.attrs;
+    const { webhook } = this.attrs;
     const service = webhook.service();
 
     const add = (key: string, type: string, content: Mithril.Children, priority: number) =>
@@ -172,8 +167,10 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
         priority
       );
 
-    if (!webhook.events().length) {
-      add('disabled', 'warning', app.translator.trans('fof-webhooks.admin.webhooks.no_events_text'), 30);
+    if (!webhook.activeEvents().length) {
+      const reason = webhook.events().length ? 'unavailable' : 'no';
+
+      add('disabled', 'warning', app.translator.trans(`fof-webhooks.admin.webhooks.${reason}_events_text`), 30);
     }
 
     if (webhook.error()) {
@@ -186,10 +183,10 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
     if (!services().includes(service)) {
       add('config', 'error', app.translator.trans('fof-webhooks.admin.errors.service_not_found', { service }), 10);
     } else if (!webhook.isValid()) {
-      add('config', 'error', app.translator.trans('fof-webhooks.admin.errors.url_invalid', { service: serviceName(service) }), 10);
+      add('config', 'error', app.translator.trans('fof-webhooks.admin.errors.config_invalid', { service: serviceName(service) }), 10);
     } else if (!('flarum-tags' in flarum.extensions) && webhook.tagId().length) {
       add('config', 'error', app.translator.trans('fof-webhooks.admin.errors.tag_disabled'), 10);
-    } else if (tagsLoaded && webhook.tags().length !== webhook.tagId().length) {
+    } else if (webhook.tagId().some(isDeleted)) {
       add('config', 'error', app.translator.trans('fof-webhooks.admin.errors.tag_invalid'), 10);
     }
 
@@ -227,5 +224,7 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
 
     this.deleting = false;
     m.redraw();
+
+    if (!webhook.exists) this.attrs.ondeleted?.();
   }
 }

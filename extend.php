@@ -14,6 +14,7 @@ namespace FoF\Webhooks;
 use Flarum\Extend;
 use Flarum\Frontend\Document;
 use FoF\Webhooks\Adapters\Adapters;
+use FoF\Webhooks\Extend\FoFWebhooksExtender;
 use FoF\Webhooks\Listener\TriggerListener;
 
 return [
@@ -38,4 +39,9 @@ return [
 
     (new Extend\Event())
         ->subscribe(Listener\TriggerListener::class),
+
+    (new Extend\Conditional())
+        ->whenExtensionEnabled('flarum-approval', fn () => [
+            (new FoFWebhooksExtender())->listener(Actions\Post\Approved::class),
+        ]),
 ];

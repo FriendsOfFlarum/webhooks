@@ -4,6 +4,7 @@ import Group from 'flarum/common/models/Group';
 import type { ApiResponseSingle } from 'flarum/common/Store';
 import type Tag from 'ext:flarum/tags/common/models/Tag';
 
+import { registeredEvents } from '../utils/events';
 import { findTags } from '../utils/tags';
 
 export default class Webhook extends Model {
@@ -33,6 +34,13 @@ export default class Webhook extends Model {
 
   tags(): Tag[] {
     return findTags(this.tagId());
+  }
+
+  /**
+   * The events it is sent for. It can also have ones of an extension that is disabled now.
+   */
+  activeEvents(): string[] {
+    return this.events().filter((event) => registeredEvents().includes(event));
   }
 
   /**

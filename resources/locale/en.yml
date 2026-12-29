@@ -65,6 +65,7 @@ fof-webhooks:
       any_tag_text: Any tag
       tags_text: "{count, plural, one {# tag} other {# tags}}"
       no_events_text: This webhook doesn't send anything yet. Edit it to choose some events.
+      unavailable_events_text: This webhook doesn't send anything, because the extension its events come from is disabled. Edit it to choose other events.
 
     modal:
       add_title: => fof-webhooks.admin.webhooks.add_button
@@ -89,6 +90,8 @@ fof-webhooks:
       tags_label: Tags
       tags_help: Only send messages about discussions and posts with at least one of these tags. This doesn't apply to user and group events.
       choose_tags_button: Choose tags
+      deleted_tags_text: "{count, plural, one {One of the chosen tags no longer exists.} other {# of the chosen tags no longer exist.}}"
+      remove_deleted_tags_button: "{count, plural, one {Remove it} other {Remove them}}"
 
       message_heading: How messages look
       name_label: Name
@@ -107,8 +110,8 @@ fof-webhooks:
       load_failed: The webhooks could not be loaded.
       delivery_failed: "The last message could not be delivered: {error}"
       service_not_found: 'The service "{service}" cannot be found. The extension that adds it may be disabled.'
-      url_invalid: "This doesn't look like a {service} webhook URL, so nothing will be sent. Edit the webhook to correct it."
-      tag_invalid: This webhook is restricted to a tag that no longer exists. Edit it to choose other tags.
+      config_invalid: "The settings of this webhook aren't valid for {service}, so nothing will be sent. Edit it to check the webhook URL and the tags."
+      tag_invalid: This webhook is restricted to a tag that no longer exists. Edit it to remove that tag or add others.
       tag_disabled: This webhook is restricted to certain tags, but the Tags extension is disabled, so the restriction doesn't apply.
 
     settings:
@@ -169,6 +172,10 @@ fof-webhooks:
 
         other:
           title: Other events
+
+        unavailable:
+          title: No longer available
+          help: These come from an extension that is disabled or was removed, so nothing is sent for them.
 
   ref:
     deleted: Deleted

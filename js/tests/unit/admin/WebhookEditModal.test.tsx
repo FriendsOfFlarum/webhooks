@@ -5,6 +5,7 @@ import Stream from 'flarum/common/utils/Stream';
 
 import WebhookEditModal from '../../../src/admin/components/WebhookEditModal';
 import type Webhook from '../../../src/admin/models/Webhook';
+import type { ITagSelectionModalAttrs } from 'ext:flarum/tags/common/components/TagSelectionModal';
 import type Tag from 'ext:flarum/tags/common/models/Tag';
 import {
   bootstrap,
@@ -90,7 +91,18 @@ describe('adding', () => {
     click(event(modal, 'flarum.post'));
     await submit(modal);
 
-    expect(saved).toEqual({ service: 'discord', url: 'https://example.invalid/new', name: 'Bot', events: [POSTED] });
+    expect(saved).toEqual({
+      service: 'discord',
+      url: 'https://example.invalid/new',
+      events: [POSTED],
+      groupId: 2,
+      tagId: [],
+      includeTags: false,
+      name: 'Bot',
+      extraText: '',
+      usePlainText: false,
+      maxPostContentLength: 0,
+    });
     expect(writes()).toHaveLength(1);
     expect(oncreated).toHaveBeenCalledTimes(1);
     expect(animateHide).toHaveBeenCalledTimes(1);
@@ -116,10 +128,95 @@ describe('adding', () => {
     expect(document.activeElement).toBe(field(modal, 'url'));
     expect(oncreated).not.toHaveBeenCalled();
     expect(animateHide).not.toHaveBeenCalled();
+
+    onRequest(api);
+    await submit(modal);
+
+    expect(writes().map(({ method }) => method)).toEqual(['POST', 'POST']);
+    expect(saved.url).toBe('https://example.invalid/new');
+    expect(oncreated).toHaveBeenCalledTimes(1);
+    expect(animateHide).toHaveBeenCalledTimes(1);
+  });
+
+  test('a change made meanwhile is saved to the webhook that was added', async () => {
+    let answer!: () => void;
+    onRequest((request) => new Promise((resolve) => (answer = () => resolve(api(request)))));
+    const modal = mountModal();
+    type(field(modal, 'url'), 'https://example.invalid/new');
+    await submit(modal);
+    type(field(modal, 'name'), 'Later');
+    answer();
+    await settle();
+
+    expect(animateHide).not.toHaveBeenCalled();
+    expect(modal.querySelector('h3')!.textContent).toContain('modal.edit_title');
+    expect(button(modal).textContent).toContain('modal.save_button');
+
+    onRequest(api);
+    await submit(modal);
+
+    expect(writes().map(({ body }) => body.id)).toEqual([undefined, '9']);
+    expect(sent()[1]).toEqual({ name: 'Later' });
+    expect(oncreated).toHaveBeenCalledTimes(1);
+  });
+
+  test('the form stays the one for adding while it closes', async () => {
+    const modal = mountModal();
+    type(field(modal, 'url'), 'https://example.invalid/new');
+    await submit(modal);
+
+    expect(animateHide).toHaveBeenCalledTimes(1);
+    expect(modal.querySelector('h3')!.textContent).toContain('modal.add_title');
+    expect(button(modal).textContent).toContain('modal.add_button');
+  });
+
+  test('sends what another extension shows preselected', async () => {
+    extend(WebhookEditModal.prototype, 'submitData', (data) => {
+      data.format = 'compact';
+    });
+    const modal = mountModal();
+    type(field(modal, 'url'), 'https://example.invalid/new');
+    await submit(modal);
+
+    expect(sent()[0]).toMatchObject({ format: 'compact' });
+  });
+
+  test('needs a valid URL', () => {
+    const modal = mountModal();
+
+    expect(field(modal, 'url').validity.valueMissing).toBe(true);
+    type(field(modal, 'url'), 'nope');
+    expect(field(modal, 'url').validity.typeMismatch).toBe(true);
+    type(field(modal, 'url'), 'https://example.invalid/new');
+    expect(field(modal, 'url').validity.valid).toBe(true);
   });
 });
 
 describe('editing', () => {
+  test.each([
+    ['blank', ''],
+    ['not a URL', 'nope'],
+  ])('a stored URL that is %s does not stop the rest from being saved', (_, url) => {
+    const { modal } = edit({ url });
+    const form = modal.querySelector('form')!;
+
+    type(field(modal, 'name'), 'Bot');
+    expect(form.checkValidity()).toBe(true);
+
+    type(field(modal, 'url'), 'still not a URL');
+    expect(form.checkValidity()).toBe(false);
+
+    type(field(modal, 'url'), url);
+    expect(form.checkValidity()).toBe(true);
+  });
+
+  test('a URL cannot be removed', () => {
+    const { modal } = edit();
+    type(field(modal, 'url'), '');
+
+    expect(modal.querySelector('form')!.checkValidity()).toBe(false);
+  });
+
   test.each([
     ['a webhook', {}],
     ['a webhook with empty values', { groupId: null, tagId: null, name: null, extraText: null, maxPostContentLength: null }],
@@ -264,22 +361,134 @@ describe('events', () => {
   });
 });
 
+describe('events that are no longer available', () => {
+  const GONE = 'Gone\\Extension\\Event\\Fired';
+
+  test('are shown, and can be removed or kept', async () => {
+    const { modal } = edit({ events: [STARTED, GONE] });
+
+    expect(eventGroup(modal, 'unavailable').textContent).toContain(GONE);
+    expect(event(modal, 'unavailable').checked).toBe(true);
+
+    click(event(modal, 'unavailable'));
+    expect(event(modal, 'unavailable').checked).toBe(false);
+    click(event(modal, 'unavailable'));
+    expect(button(modal).disabled).toBe(true);
+
+    click(event(modal, 'unavailable'));
+    await submit(modal);
+    expect(sent()).toEqual([{ events: [STARTED] }]);
+    expect(eventGroup(modal, 'unavailable')).toBeNull();
+  });
+
+  test('have their own name when there is a translation', () => {
+    app.translator.addTranslations({ 'fof-webhooks.admin.settings.actions.acme.crm.won': 'Deal won' });
+
+    expect(eventGroup(edit({ events: ['Acme\\Crm\\Event\\Won'] }).modal, 'unavailable').textContent).toContain('Deal won');
+  });
+
+  test('are not mentioned without any', () => {
+    expect(eventGroup(edit().modal, 'unavailable')).toBeNull();
+  });
+});
+
 describe('tags', () => {
+  const picker = async (modal: Element) => {
+    const show = jest.spyOn(app.modal, 'show').mockResolvedValue();
+    choose(modal);
+    await settle();
+    expect(show).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), true);
+
+    return show.mock.calls[0][1] as unknown as Pick<ITagSelectionModalAttrs, 'selectedTags' | 'selectableTags' | 'onsubmit'>;
+  };
+  const chosen = (...ids: string[]) => ids.map((id) => app.store.getById<Tag>('tags', id)!);
+  const tagsReply = (...tags: ReturnType<typeof tagData>[]) =>
+    onRequest((request) => (request.method === 'GET' ? { body: { data: tags } } : api(request)));
   const choose = (modal: Element) => modal.querySelector<HTMLElement>('.WebhookEditModal-tags button')!.click();
 
   test('are chosen in a modal on top, starting from the current ones', async () => {
-    const show = jest.spyOn(app.modal, 'show').mockResolvedValue();
     const { modal } = edit({ tagId: ['5'] });
-    choose(modal);
-    await settle();
+    const { selectedTags, onsubmit } = await picker(modal);
+    expect(selectedTags!.map((tag) => tag.id())).toEqual(['5']);
 
-    const [, attrs, stacked] = show.mock.calls[0] as unknown as [unknown, { selectedTags: Tag[]; onsubmit: (tags: Tag[]) => void }, boolean];
-    expect(stacked).toBe(true);
-    expect(attrs.selectedTags.map((tag) => tag.id())).toEqual(['5']);
-
-    attrs.onsubmit([]);
+    onsubmit!([]);
     await submit(modal);
     expect(sent()).toEqual([{ tagId: [] }]);
+  });
+
+  test('added since they were loaded are not lost', async () => {
+    await app.tagList.load(['parent']);
+    tagsReply(tagData('5', 'News'), tagData('6', 'Fresh'));
+    const { modal } = edit({ tagId: ['6'] });
+    const { selectedTags, onsubmit } = await picker(modal);
+
+    expect(selectedTags!.map((tag) => tag.id())).toEqual(['6']);
+    onsubmit!(selectedTags!);
+    m.redraw.sync();
+    expect(button(modal).disabled).toBe(true);
+    expect(modal.querySelector('.TagsLabel')!.textContent).toBe('Fresh');
+  });
+
+  test('that were deleted stay until they are removed', async () => {
+    const { modal } = edit({ tagId: ['404'] });
+    const notice = () => modal.querySelector('.WebhookEditModal-deletedTags');
+    expect(notice()).toBeNull();
+
+    const { selectedTags, onsubmit } = await picker(modal);
+    expect(selectedTags).toEqual([]);
+    onsubmit!([]);
+    m.redraw.sync();
+    expect(button(modal).disabled).toBe(true);
+    expect(notice()).not.toBeNull();
+
+    onsubmit!(chosen('5'));
+    m.redraw.sync();
+    expect(modal.querySelector('.TagsLabel')!.textContent).toBe('News');
+
+    click(notice()!.querySelector('button')!);
+    expect(notice()).toBeNull();
+    expect(document.activeElement).toBe(modal.querySelector('.WebhookEditModal-tags button'));
+    await submit(modal);
+    expect(sent()).toEqual([{ tagId: ['5'] }]);
+  });
+
+  test('that turn up while the picker is open are not lost', async () => {
+    const { modal } = edit({ tagId: ['405'] });
+    const { onsubmit } = await picker(modal);
+    app.store.pushPayload<Tag>({ data: tagData('405', 'Late') });
+    onsubmit!([]);
+    m.redraw.sync();
+
+    expect(button(modal).disabled).toBe(true);
+  });
+
+  test('that were deleted since they were loaded are not offered', async () => {
+    app.store.pushPayload<Tag[]>({ data: [tagData('406', 'Old'), tagData('408', 'Unused')] });
+    const { modal } = edit({ tagId: ['406', '407'] });
+    const { selectedTags, selectableTags } = await picker(modal);
+
+    expect(selectedTags).toEqual([]);
+    expect(selectableTags!(app.store.all<Tag>('tags')).map((tag) => tag.id())).toEqual(['5']);
+    // Other pages use the store too.
+    expect(app.store.getById('tags', '406')).toBeTruthy();
+  });
+
+  test('chosen again in another order are not a change', async () => {
+    tagsReply(tagData('5', 'News'), tagData('6', 'Help'));
+    const { modal } = edit({ tagId: ['6', '5'] });
+    const { onsubmit } = await picker(modal);
+    onsubmit!(chosen('5', '6'));
+    m.redraw.sync();
+
+    expect(button(modal).disabled).toBe(true);
+  });
+
+  test('are counted while some are not loaded', () => {
+    app.store.pushPayload<Tag>({ data: tagData('5', 'News') });
+    const { modal } = edit({ tagId: ['5', '66'] });
+
+    expect(modal.querySelector('.WebhookEditModal-tags')!.textContent).toContain('webhooks.tags_text');
+    expect(modal.querySelector('.TagsLabel')).toBeNull();
   });
 
   test('cannot be replaced when they fail to load', async () => {
