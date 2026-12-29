@@ -437,14 +437,8 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     if (this.webhook.exists) {
       await this.webhook.save(data, options);
     } else {
-      const { events, ...rest } = data;
-
-      this.webhook = await this.webhook.save({ service: this.service(), ...rest }, options);
+      this.webhook = await this.webhook.save({ service: this.service(), ...data }, options);
       this.attrs.oncreated?.(this.webhook);
-      Object.assign(this.initialData!, rest);
-
-      // The API creates every webhook without events.
-      if (events) await this.webhook.save({ events }, options);
     }
 
     Object.assign(this.initialData!, data);

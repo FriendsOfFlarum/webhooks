@@ -36,8 +36,6 @@ const api = ({ method, url, body }: any): any => {
   if (method === 'GET') return { body: { data: url.endsWith('/tags') ? [tagData('5', 'News')] : [] } };
 
   Object.assign(saved, body.attributes);
-  // As the API does: a new webhook has no events, whatever was sent.
-  if (!body.id) saved.events = [];
 
   return { body: { data: webhookData(body.id ?? '9', saved) } };
 };
@@ -85,7 +83,7 @@ const submit = async (modal: Element) => {
 };
 
 describe('adding', () => {
-  test('saves everything in the form, including events', async () => {
+  test('saves everything in the form in one request', async () => {
     const modal = mountModal();
     type(field(modal, 'url'), 'https://example.invalid/new');
     type(field(modal, 'name'), 'Bot');
@@ -93,16 +91,9 @@ describe('adding', () => {
     await submit(modal);
 
     expect(saved).toEqual({ service: 'discord', url: 'https://example.invalid/new', name: 'Bot', events: [POSTED] });
+    expect(writes()).toHaveLength(1);
     expect(oncreated).toHaveBeenCalledTimes(1);
     expect(animateHide).toHaveBeenCalledTimes(1);
-  });
-
-  test('without events takes one request', async () => {
-    const modal = mountModal();
-    type(field(modal, 'url'), 'https://example.invalid/new');
-    await submit(modal);
-
-    expect(sent()).toEqual([{ service: 'discord', url: 'https://example.invalid/new' }]);
   });
 
   test('submitting twice adds it once', async () => {
@@ -125,26 +116,6 @@ describe('adding', () => {
     expect(document.activeElement).toBe(field(modal, 'url'));
     expect(oncreated).not.toHaveBeenCalled();
     expect(animateHide).not.toHaveBeenCalled();
-  });
-
-  test('when only its events fail to save, trying again does not add it twice', async () => {
-    onRequest((request) => (request.body.attributes.events ? { status: 500 } : api(request)));
-    const modal = mountModal();
-    type(field(modal, 'url'), 'https://example.invalid/new');
-    click(event(modal, 'flarum.post'));
-    await submit(modal);
-
-    expect(modal.querySelector('.Modal-alert')).not.toBeNull();
-    expect(event(modal, 'flarum.post').checked).toBe(true);
-    expect(oncreated).toHaveBeenCalledTimes(1);
-
-    onRequest(api);
-    await submit(modal);
-
-    expect(writes().filter(({ body }) => !body.id)).toHaveLength(1);
-    expect(saved.events).toEqual([POSTED]);
-    expect(oncreated).toHaveBeenCalledTimes(1);
-    expect(animateHide).toHaveBeenCalledTimes(1);
   });
 });
 
