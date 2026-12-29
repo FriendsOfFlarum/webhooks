@@ -86,17 +86,17 @@ abstract class WebhooksTestCase extends TestCase
 
         $now = Carbon::now()->toDateTimeString();
         $discussion = fn (int $id, string $title, array $attributes = []) => array_merge([
-            'id'            => $id,
-            'title'         => $title,
-            'slug'          => "discussion-$id",
-            'created_at'    => $now,
-            'user_id'       => 2,
-            'first_post_id' => $id * 10 + 1,
-            'last_post_id'  => $id * 10 + 2,
+            'id'               => $id,
+            'title'            => $title,
+            'slug'             => "discussion-$id",
+            'created_at'       => $now,
+            'user_id'          => 2,
+            'first_post_id'    => $id * 10 + 1,
+            'last_post_id'     => $id * 10 + 2,
             'last_post_number' => 2,
-            'comment_count' => 2,
-            'is_private'    => 0,
-            'is_approved'   => 1,
+            'comment_count'    => 2,
+            'is_private'       => 0,
+            'is_approved'      => 1,
         ], $attributes);
         $post = fn (int $discussionId, int $number, array $attributes = []) => array_merge([
             'id'            => $discussionId * 10 + $number,
