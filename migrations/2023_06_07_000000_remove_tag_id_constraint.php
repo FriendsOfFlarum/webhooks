@@ -16,21 +16,25 @@ use Illuminate\Database\Schema\Builder;
 // Deleting the index is also necessary to prevent errors when changing the column type to JSON in the next migration.
 return [
     'up' => static function (Builder $schema) {
-        $schema->table('webhooks', function (Blueprint $table) use ($schema) {
-            $indexes = $schema->getIndexes($table->getTable());
+        $isOnTagId = fn (array $key) => $key['columns'] === ['tag_id'];
 
-            /**
-             * @var \Doctrine\DBAL\Schema\Index $index
-             */
-            $index = collect($indexes)->first(function ($index) {
-                return in_array('tag_id', $index['columns'], true);
+        $foreignKey = collect($schema->getForeignKeys('webhooks'))->first($isOnTagId);
+
+        if ($foreignKey) {
+            $schema->table('webhooks', function (Blueprint $table) use ($foreignKey) {
+                // SQLite's foreign keys have no name.
+                $table->dropForeign($foreignKey['name'] ?? $foreignKey['columns']);
             });
+        }
 
-            if ($index) {
-                $table->dropForeign(['tag_id']);
-                $table->dropIndex($index->getName());
-            }
-        });
+        // MySQL and MariaDB keep the index they created for the foreign key.
+        $index = collect($schema->getIndexes('webhooks'))->first($isOnTagId);
+
+        if ($index) {
+            $schema->table('webhooks', function (Blueprint $table) use ($index) {
+                $table->dropIndex($index['name']);
+            });
+        }
     },
     'down' => static function (Builder $schema) {
         //

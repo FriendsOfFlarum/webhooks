@@ -31,6 +31,7 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Contracts\Container\Container;
+use Psr\Http\Message\ResponseInterface;
 
 abstract class WebhooksTestCase extends TestCase
 {
@@ -63,13 +64,18 @@ abstract class WebhooksTestCase extends TestCase
     /** @var array<int, array{request: \Psr\Http\Message\RequestInterface}> */
     protected array $requests = [];
 
+    /** What the receivers answer. */
+    protected ?Response $response = null;
+
+    private int $webhookId = 0;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->extension('flarum-tags', 'flarum-flags', 'flarum-approval', 'fof-webhooks');
 
-        $handler = HandlerStack::create(fn () => \GuzzleHttp\Promise\Create::promiseFor(new Response(200)));
+        $handler = HandlerStack::create(fn () => \GuzzleHttp\Promise\Create::promiseFor($this->response ?? new Response(200)));
         $handler->push(Middleware::history($this->requests));
         $client = new Client(['handler' => $handler]);
 
@@ -159,6 +165,8 @@ abstract class WebhooksTestCase extends TestCase
     protected function webhook(string $name, int $groupId, array $attributes = []): void
     {
         $this->prepareDatabase(['webhooks' => [array_merge([
+            // Without an ID, the row is looked up by all its columns, and PostgreSQL can't compare JSON.
+            'id'             => ++$this->webhookId,
             'service'        => 'slack',
             'url'            => "https://webhooks.test/$name",
             'events'         => json_encode(self::EVENTS),
@@ -208,6 +216,11 @@ abstract class WebhooksTestCase extends TestCase
 
     protected function api(string $method, string $path, ?string $type = null, array $attributes = [], array $relationships = []): int
     {
+        return $this->apiResponse($method, $path, $type, $attributes, $relationships)->getStatusCode();
+    }
+
+    protected function apiResponse(string $method, string $path, ?string $type = null, array $attributes = [], array $relationships = []): ResponseInterface
+    {
         $options = ['authenticatedAs' => 1];
 
         if ($type) {
@@ -218,7 +231,7 @@ abstract class WebhooksTestCase extends TestCase
             ])];
         }
 
-        return $this->send($this->request($method, "/api$path", $options))->getStatusCode();
+        return $this->send($this->request($method, "/api$path", $options));
     }
 
     protected function dispatch(object $event): void

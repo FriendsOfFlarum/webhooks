@@ -9,18 +9,17 @@
  * file that was distributed with this source code.
  */
 
-use FoF\Webhooks\Models\Webhook;
 use Illuminate\Database\Schema\Builder;
 
 return [
     'up' => static function (Builder $schema) {
-        Webhook::query()
+        // Not the Webhook model: models have no connection yet when the extension is enabled during installation.
+        $db = $schema->getConnection();
+
+        $db->table('webhooks')
             ->where('service', 'discord')
             ->where('url', 'LIKE', '%discordapp.com/%')
-            ->each(function (Webhook $hook) {
-                $hook->url = str_replace('discordapp.com/', 'discord.com/', $hook->url);
-                $hook->save();
-            });
+            ->update(['url' => $db->raw("REPLACE(url, 'discordapp.com/', 'discord.com/')")]);
     },
     'down' => function (Builder $schema) {
         //
