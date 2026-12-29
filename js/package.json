@@ -4,18 +4,25 @@
   "prettier": "@flarum/prettier-config",
   "dependencies": {
     "@flarum/prettier-config": "^1.0.0",
-    "flarum-webpack-config": "^3.1.2",
-    "webpack": "^5.106.2",
-    "webpack-cli": "^7.2.3"
+    "flarum-webpack-config": "^3.1.3",
+    "webpack": "^5.114.5",
+    "webpack-cli": "^7.3.4"
   },
   "scripts": {
     "build": "webpack --mode production",
     "dev": "webpack --mode development --watch",
-    "format": "prettier --write src"
+    "format": "prettier --write src",
+    "format-check": "prettier --check src",
+    "clean-typings": "npx rimraf dist-typings && mkdir dist-typings",
+    "build-typings": "yarn run clean-typings && ([ -e src/@types ] && cp -r src/@types dist-typings/@types || true) && tsc && yarn run post-build-typings",
+    "post-build-typings": "find dist-typings -type f -name '*.d.ts' -print0 | xargs -0 sed -i 's,../src/@types,@types,g'",
+    "check-typings": "tsc --noEmit --emitDeclarationOnly false && tsc -p tests --noEmit --emitDeclarationOnly false",
+    "test": "yarn node --experimental-vm-modules $(yarn bin jest)"
   },
   "devDependencies": {
+    "@flarum/jest-config": "^2.2.0",
     "flarum-tsconfig": "^2.0.0",
-    "prettier": "^3.8.3",
+    "prettier": "^3.10.3",
     "typescript": "^5.9.3"
   }
 }

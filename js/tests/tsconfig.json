@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["**/*", "../src/**/*", "../../vendor/flarum/*/js/dist-typings/@types/**/*"],
+  "files": ["../node_modules/@flarum/jest-config/shims.d.ts"],
+  "compilerOptions": {
+    "rootDir": "..",
+    "types": ["jest"],
+    "noImplicitAny": false
+  }
+}

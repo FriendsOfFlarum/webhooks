@@ -2,5 +2,6 @@ node_modules
 vendor
 composer.lock
 js/dist
+js/dist-typings
 tests/.phpunit.cache
 tests/integration/tmp

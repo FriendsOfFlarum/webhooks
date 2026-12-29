@@ -1,152 +1,182 @@
-.WebhookContent {
-  margin-top: 20px;
-  margin-right: 20px;
-  position: relative;
+.WebhooksSection {
+  --settings-section-body-max-width: 900px;
+
+  .Placeholder {
+    margin: 20px 0;
+  }
+
+  &-loadError {
+    text-align: center;
+  }
 }
 
-.Webhooks--row {
-  margin: 10px 0;
+.WebhookList {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 
-  .Webhook-input {
+.WebhookListItem {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px 15px;
+  padding: 15px;
+  border: 1px solid var(--control-bg);
+  border-radius: var(--border-radius);
+
+  &-icon {
     display: flex;
-    flex-direction: row;
-    flex-basis: fit-content;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    font-size: 20px;
+    color: var(--control-color);
+    background: var(--control-bg);
+    border-radius: var(--border-radius);
+  }
 
-    .TagsLabel {
-      flex-grow: 1;
-      white-space: nowrap;
-      align-self: center;
-      cursor: pointer;
-    }
+  &--paused &-icon {
+    opacity: 0.5;
+  }
 
-    > .Select, > button, > input, > div, .TagsLabel {
-      margin: 0 5px;
-    }
+  &-name {
+    margin: 0;
+    font-size: 15px;
+    color: var(--heading-color);
+    overflow-wrap: anywhere;
+  }
 
-    > :first-child {
-      margin-left: 0;
-    }
+  &-url {
+    color: var(--muted-color);
+    font-family: monospace;
+    overflow-wrap: anywhere;
+  }
 
-    > :last-child {
-      margin-right: 0;
-    }
+  &-info {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 15px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--muted-color);
 
-    .Select {
-      flex-shrink: 1;
-    }
+    > li {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
 
-    .Webhook-url {
-      flex-grow: 1;
-
-      &::placeholder {
-        font-style: italic;
-      }
-    }
-
-    .Webhook-button {
-      &.loading {
-        .Button-icon {
-          display: none !important;
-        }
+      > span {
+        min-width: 0;
       }
     }
   }
 
-  .Webhook-error {
-    margin: 5px 0;
-    padding: 5px 10px;
-
-    &:last-of-type {
-      margin-bottom: 20px;
-    }
+  &-actions {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
   }
 
-  &:last-of-type {
-    margin-top: 40px;
+  &-alert {
+    grid-column: ~"1 / -1";
+    padding: 8px 12px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 
-    &:first-of-type {
-      margin-top: 10px;
+  @media @phone {
+    grid-template-columns: auto minmax(0, 1fr);
+
+    &-actions {
+      grid-column: ~"1 / -1";
+
+      .Button:not(.Button--icon) {
+        flex-grow: 1;
+      }
     }
   }
 }
 
-.FofWebhooksModal {
+.WebhookListItem,
+.WebhookEditModal {
+  .TagLabel {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 
-  .Form-group.hasLoading {
-    > div {
-      position: relative;
+.WebhookEditModal {
+  // The form is long, so an error at its top would go unseen when saving from further down.
+  // Core's `overflow: hidden` would keep it from sticking.
+  .Modal-content {
+    overflow: clip;
+  }
+
+  .Modal-alert {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+
+  &-section + &-section {
+    margin-top: 10px;
+    padding-top: 24px;
+    border-top: 1px solid var(--control-bg-shaded);
+  }
+
+  &-section > .FieldSet-label {
+    font-size: 17px;
+  }
+
+  &-section > .FieldSet-items {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    margin-top: 16px;
+  }
+
+  .Select {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  &-events > .FieldSet-items {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+
+  &-eventGroup .Checkbox {
+    margin: 0 0 12px;
+  }
+
+  &-eventGroupHeader {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+
+    h4 {
+      margin: 0;
+      color: var(--heading-color);
     }
 
-    .LoadingIndicator {
-      position: absolute;
-      top: 8px;
-      right: 15px;
+    .Button {
+      padding: 0;
     }
   }
 
-  .Dropdown-toggle .icon {
-    margin-right: 10px;
-  }
+  &-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
 
-  .Form-group {
-    gap: 6px;
-  }
-
-  .Webhook-events {
-
-    > div {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      width: 100%;
-
-      h2 {
-        flex-basis: 100%;
-        text-transform: uppercase;
-        margin: 0;
-      }
-
-      > div {
-        flex-basis: 33%;
-      }
-    }
-
-    .Checkbox {
-      &:last-of-type {
-        margin-bottom: 20px;
-      }
-      &:first-of-type {
-        margin-top: -10px;
-      }
-
-      margin-bottom: 10px;
-      padding-left: 50px;
-
-      .Checkbox-display {
-        width: 40px;
-        height: 20px;
-        margin-top: -1px;
-        margin-left: -50px;
-
-        &::before {
-          width: 18px;
-          height: 18px;
-          top: 1px;
-          left: 1px;
-        }
-      }
-
-      &.on {
-        .Checkbox-display::before {
-          left: 21px;
-        }
-      }
-
-      .LoadingIndicator-container {
-        transform: scale(0.7);
-        margin-top: -4px;
-        margin-left: -1px;
-      }
+    .Button {
+      --button-bg: var(--body-bg);
     }
   }
 }

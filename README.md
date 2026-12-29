@@ -22,11 +22,10 @@ composer update fof/webhooks
 
 #### Add a Webhook
 
-- Navigate to the extension settings via the side menu item "Webhooks".
-- Select the service you are connecting to (e.g., Discord, Slack, Microsoft Teams).
-- Paste the **Webhook URL** provided by that service.
-- Click the **+** button to create a new webhook.
-- Choose the events you want to trigger this webhook (e.g., Discussion Started, Post Created, User Registered).
+- Open **FoF Webhooks** in the admin panel and click **Add webhook**.
+- Choose the service, and paste the **Webhook URL** it gave you.
+- Turn on the events to send a message for (e.g., Discussions: Started, Posts: Posted, Users: Registered).
+- Optionally, choose what to include and how messages look, then click **Add webhook**.
 
 #### Getting Webhook URLs
 

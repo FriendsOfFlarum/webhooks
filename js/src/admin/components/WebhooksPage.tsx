@@ -1,158 +1,139 @@
-import app from 'flarum/admin/app';
-import ExtensionPage, { ExtensionPageAttrs } from 'flarum/admin/components/ExtensionPage';
-import Stream from 'flarum/common/utils/Stream';
-import Button from 'flarum/common/components/Button';
-import Select from 'flarum/common/components/Select';
-import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
+import type Mithril from 'mithril';
 
-import SettingsListItem from './SettingsListItem';
-import Mithril from 'mithril';
-import { SaveSubmitEvent } from 'flarum/admin/components/AdminPage';
+import app from 'flarum/admin/app';
+import ExtensionPage, { type ExtensionPageAttrs } from 'flarum/admin/components/ExtensionPage';
+import SettingsSection from 'flarum/admin/components/SettingsSection';
+import Button from 'flarum/common/components/Button';
+import Form from 'flarum/common/components/Form';
+import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
+import Placeholder from 'flarum/common/components/Placeholder';
+import type { TabItem } from 'flarum/common/components/Tabs';
+import ItemList from 'flarum/common/utils/ItemList';
+
+import WebhookListItem from './WebhookListItem';
+import type Webhook from '../models/Webhook';
 
 export default class WebhooksPage extends ExtensionPage {
-  services!: Record<string, string>;
-  values!: Record<string, Stream<string>>;
+  /**
+   * The webhooks the API listed. The store can also hold ones another admin has since deleted.
+   */
+  webhooks: Webhook[] = [];
+  status: 'loading' | 'loaded' | 'failed' = 'loading';
+  tagsLoaded = false;
 
-  newWebhook!: {
-    service: Stream<string>;
-    url: Stream<string>;
-    loading: Stream<boolean>;
-  };
-
-  loadingData!: Stream<boolean>;
-
-  oninit(vnode: Mithril.Vnode<ExtensionPageAttrs, this>): any {
+  oninit(vnode: Mithril.Vnode<ExtensionPageAttrs, this>) {
     super.oninit(vnode);
 
-    const services = app.data['fof-webhooks.services'] as string[];
-
-    this.values = {};
-    this.services = services.reduce(
-      (o, service) => {
-        o[service] = app.translator.trans(`fof-webhooks.admin.settings.services.${service}`, {}, true);
-        return o;
-      },
-      {} as typeof this.services
-    );
-
-    this.newWebhook = {
-      service: Stream('discord'),
-      url: Stream(''),
-      loading: Stream(false),
-    };
-
-    this.loadingData = Stream(true);
+    this.loadWebhooks();
+    if ('flarum-tags' in flarum.extensions) this.loadTags();
   }
 
-  oncreate(vnode: Mithril.VnodeDOM<ExtensionPageAttrs, this>) {
-    super.oncreate(vnode);
+  async loadWebhooks() {
+    this.status = 'loading';
 
-    Promise.all([app.store.find('fof-webhooks'), this.isTagsEnabled() && app.store.find('tags')]).then(() => {
-      this.loadingData(false);
-      m.redraw();
-    });
-  }
-
-  content() {
-    const webhooks = app.store.all('fof-webhooks');
-
-    if (this.loadingData()) {
-      return <LoadingIndicator />;
+    try {
+      this.webhooks = [...(await app.store.find<Webhook[]>('fof-webhooks'))];
+      this.status = 'loaded';
+    } catch {
+      this.status = 'failed';
     }
 
+    m.redraw();
+  }
+
+  async loadTags() {
+    try {
+      await app.tagList.load(['parent']);
+      this.tagsLoaded = true;
+    } catch {
+      // Shown by core's alert. The list then says how many tags there are instead of which.
+    }
+
+    m.redraw();
+  }
+
+  pageTabItems(): ItemList<TabItem> {
+    const items = super.pageTabItems();
+
+    items.add('webhooks', { id: 'webhooks', label: app.translator.trans('fof-webhooks.admin.tabs.webhooks'), icon: 'fas fa-satellite-dish' }, 100);
+
+    return items;
+  }
+
+  pageTabContent(tab: string, vnode: Mithril.VnodeDOM<ExtensionPageAttrs, this>): Mithril.Children {
+    if (tab !== 'webhooks') return super.pageTabContent(tab, vnode);
+
     return (
-      <div className="WebhookContent">
-        <div className="container">
-          <div className="Form-group">
-            {this.buildSettingComponent({
-              type: 'boolean',
-              setting: 'fof-webhooks.debug',
-              label: app.translator.trans('fof-webhooks.admin.settings.debug_label'),
-              help: app.translator.trans('fof-webhooks.admin.settings.debug_help'),
-              loading: this.loading,
-              onchange: this.updateDebug.bind(this),
-            })}
-          </div>
+      <div className="ExtensionPage-settings">
+        <Form className="AdminPage-settingsForm AdminPage-settingsForm--sectioned">{this.webhooksSections().toArray()}</Form>
+      </div>
+    );
+  }
 
-          <hr />
+  webhooksSections(): ItemList<Mithril.Children> {
+    const items = new ItemList<Mithril.Children>();
 
-          <form>
-            <p className="helpText">{app.translator.trans('fof-webhooks.admin.settings.help.general')}</p>
-            {this.isTagsEnabled() && <p className="helpText">{app.translator.trans('fof-webhooks.admin.settings.help.tags')}</p>}
-            <fieldset>
-              <div className="Webhooks--Container">
-                {webhooks.map((webhook) => (
-                  <SettingsListItem webhook={webhook} services={this.services} key={webhook.id()} />
-                ))}
-                <div className="Webhooks--row">
-                  <div className="Webhook-input">
-                    <Select options={this.services} value={this.newWebhook.service()} onchange={this.newWebhook.service} />
+    items.add(
+      'webhooks',
+      <SettingsSection
+        id="fof-webhooks-section-webhooks"
+        className="WebhooksSection"
+        icon="fas fa-satellite-dish"
+        label={app.translator.trans('fof-webhooks.admin.sections.webhooks.label')}
+        description={app.translator.trans('fof-webhooks.admin.sections.webhooks.description')}
+      >
+        {this.webhooksContent()}
+      </SettingsSection>
+    );
 
-                    <input
-                      className="FormControl Webhook-url"
-                      type="url"
-                      placeholder={app.translator.trans('fof-webhooks.admin.settings.help.url')}
-                      bidi={this.newWebhook.url}
-                      onkeypress={this.onkeypress.bind(this)}
-                    />
+    return items;
+  }
 
-                    <Button
-                      type="button"
-                      loading={this.newWebhook.loading()}
-                      className="Button Button--success Webhook-button"
-                      icon="fas fa-plus"
-                      onclick={this.addWebhook.bind(this)}
-                    >
-                      {app.translator.trans('fof-webhooks.admin.settings.item.create_button')}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </fieldset>
-          </form>
-        </div>
+  webhooksContent(): Mithril.Children {
+    if (this.status === 'loading') return <LoadingIndicator />;
+    if (this.status === 'failed') return this.loadError();
+
+    const webhooks = this.webhooks.filter((webhook) => webhook.exists);
+
+    return [
+      webhooks.length ? (
+        <ul className="WebhookList">{webhooks.map(this.webhookItem.bind(this))}</ul>
+      ) : (
+        <Placeholder text={app.translator.trans('fof-webhooks.admin.webhooks.empty_text')} />
+      ),
+      <div className="WebhooksSection-actions">{this.actionItems().toArray()}</div>,
+    ];
+  }
+
+  webhookItem(webhook: Webhook): Mithril.Children {
+    return <WebhookListItem key={webhook.id()} webhook={webhook} tagsLoaded={this.tagsLoaded} />;
+  }
+
+  actionItems(): ItemList<Mithril.Children> {
+    const items = new ItemList<Mithril.Children>();
+
+    items.add(
+      'add',
+      <Button className="Button Button--primary" icon="fas fa-plus" onclick={this.addWebhook.bind(this)}>
+        {app.translator.trans('fof-webhooks.admin.webhooks.add_button')}
+      </Button>
+    );
+
+    return items;
+  }
+
+  loadError(): Mithril.Children {
+    return (
+      <div className="WebhooksSection-loadError">
+        <Placeholder text={app.translator.trans('fof-webhooks.admin.errors.load_failed')} />
+        <Button className="Button" icon="fas fa-sync-alt" onclick={this.loadWebhooks.bind(this)}>
+          {app.translator.trans('fof-webhooks.admin.webhooks.retry_button')}
+        </Button>
       </div>
     );
   }
 
   addWebhook() {
-    if (this.newWebhook.loading()) return;
-
-    this.newWebhook.loading(true);
-
-    return app.store
-      .createRecord('fof-webhooks')
-      .save({
-        service: this.newWebhook.service(),
-        url: this.newWebhook.url(),
-      })
-      .then(() => {
-        this.newWebhook.service('discord');
-        this.newWebhook.url('');
-        this.newWebhook.loading(false);
-
-        m.redraw();
-      })
-      .catch(() => {
-        this.newWebhook.loading(false);
-
-        m.redraw();
-      });
-  }
-
-  onkeypress(e: KeyboardEvent) {
-    if (e.key === 'Enter') {
-      this.addWebhook();
-    }
-  }
-
-  isTagsEnabled() {
-    return !!flarum.extensions['flarum-tags'];
-  }
-
-  updateDebug(state: boolean) {
-    this.setting('fof-webhooks.debug')(state);
-
-    return this.saveSettings(new Event('') as SaveSubmitEvent);
+    app.modal.show(() => import('./WebhookEditModal'), { oncreated: (webhook: Webhook) => this.webhooks.push(webhook) });
   }
 }
