@@ -12,31 +12,26 @@
 namespace FoF\Webhooks\Adapters\MicrosoftTeams;
 
 use Exception;
+use FoF\Webhooks\Adapters\ReadsAnswer;
 use Psr\Http\Message\ResponseInterface;
 
 class TeamsException extends Exception
 {
-    private int $http;
-    private string $url;
+    use ReadsAnswer;
 
-    /**
-     * Exception constructor.
-     *
-     * @param ResponseInterface $res
-     * @param string            $url
-     */
-    public function __construct(ResponseInterface $res, string $url)
+    private int $http;
+
+    public function __construct(ResponseInterface $res)
     {
         $this->http = $res->getStatusCode();
-        $this->url = $url;
 
-        $error = $res->getBody()->getContents();
+        $error = $this->read($res);
 
         parent::__construct($error ?: $res->getReasonPhrase());
     }
 
     public function __toString(): string
     {
-        return "HTTP $this->http – $this->message ($this->url)";
+        return "HTTP $this->http – $this->message";
     }
 }

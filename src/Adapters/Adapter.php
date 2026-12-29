@@ -11,6 +11,8 @@
 
 namespace FoF\Webhooks\Adapters;
 
+use Carbon\Carbon;
+use Flarum\Foundation\Config;
 use Flarum\Foundation\ErrorHandling\LogReporter;
 use Flarum\Foundation\ErrorHandling\Reporter;
 use Flarum\Http\UrlGenerator;
@@ -21,10 +23,10 @@ use FoF\Webhooks\Response;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Exception\TransferException;
+use GuzzleHttp\Psr7\Request;
 use Illuminate\Container\Container;
 use Psr\Http\Message\ResponseInterface;
-use ReflectionClass;
-use ReflectionException;
 use Throwable;
 
 abstract class Adapter
@@ -44,58 +46,99 @@ abstract class Adapter
     /**
      * Exception class to use on request errors.
      */
-    protected ?string $exception;
+    protected ?string $exception = null;
 
     public function __construct(protected SettingsRepositoryInterface $settings)
     {
-        $this->client = resolve(Client::class);
+        // On the client, for adapters that use it without request().
+        $this->client = new Client($this->timeouts() + resolve(Client::class)->getConfig());
     }
 
     /**
-     * @param Webhook  $webhook
-     * @param Response $response
+     * Sends the message, and stores the error if that fails.
      *
-     * @throws ReflectionException
+     * @throws DeliveryException when it may succeed later
      */
     public function handle(Webhook $webhook, Response $response): void
     {
         try {
             $this->send($webhook->url, $response);
-
-            TriggerListener::debug(get_class($response->event).": webhook $webhook->id --> sent");
-
-            if (isset($webhook->error)) {
-                $webhook->setAttribute('error', null);
-            }
-        } catch (RequestException $e) {
-            $clazz = new ReflectionClass($this->exception);
-
-            if ($e->hasResponse()) {
-                $e = $clazz->newInstance($e->getResponse(), $webhook->url);
-            }
-
-            TriggerListener::debug(get_class($response->event).": webhook $webhook->id --> request error");
-
-            $this->logException($webhook, $response, $e, true);
-
-            $webhook->setAttribute(
-                'error',
-                $e
-            );
         } catch (Throwable $e) {
-            $handled = $this->exception && $e instanceof $this->exception;
+            $this->handleFailure($webhook, $response, $e);
 
-            TriggerListener::debug(get_class($response->event).": webhook $webhook->id --> other error");
-
-            $this->logException($webhook, $response, $e, $handled);
-
-            $webhook->setAttribute(
-                'error',
-                $handled ? $e : $e->getMessage()
-            );
+            return;
         }
 
-        $webhook->save();
+        TriggerListener::debug(get_class($response->event).": webhook $webhook->id --> sent");
+
+        if (isset($webhook->error)) {
+            $this->storeError($webhook, null);
+        }
+    }
+
+    /**
+     * @throws DeliveryException
+     */
+    protected function handleFailure(Webhook $webhook, Response $response, Throwable $e): void
+    {
+        $answer = $e instanceof RequestException ? $e->getResponse() : null;
+        $status = $answer?->getStatusCode();
+        // Without an answer, it's the connection that failed or timed out.
+        $retry = $answer ? $status === 429 || $status >= 500 : $e instanceof TransferException;
+
+        if ($answer) {
+            // Guzzle's own message has part of the answer, which may end halfway through the URL.
+            $e = $this->exception
+                ? new $this->exception($answer, $webhook->url)
+                : new DeliveryException("HTTP $status – {$answer->getReasonPhrase()}");
+        }
+
+        $handled = $this->exception && $e instanceof $this->exception;
+        $error = $webhook->hideUrl($handled ? (string) $e : $e->getMessage());
+
+        resolve('log')->error(sprintf(
+            '[fof/webhooks] %s: %s > webhook %s, delivery %s: %s%s',
+            static::NAME,
+            get_class($response->event),
+            $webhook->id,
+            $response->deliveryId,
+            $error,
+            $answer || $handled || $e instanceof TransferException ? '' : "\n".$webhook->hideUrl($e->getTraceAsString())
+        ));
+
+        $this->storeError($webhook, $error);
+
+        $failure = DeliveryException::hidingUrl($e, $webhook, $this->retryAfter($answer?->getHeaderLine('Retry-After') ?? ''));
+
+        // A job that fails for good is reported by core.
+        if (!$handled && !$retry) {
+            $this->report($failure);
+        }
+
+        if ($retry) {
+            throw $failure;
+        }
+    }
+
+    /**
+     * @param string $header A number of seconds, or a date
+     */
+    protected function retryAfter(string $header): int
+    {
+        return max(0, ctype_digit($header) ? (int) $header : (int) strtotime($header) - Carbon::now()->getTimestamp());
+    }
+
+    /**
+     * Not being able to store it mustn't look like a failed delivery, which would be repeated.
+     */
+    protected function storeError(Webhook $webhook, ?string $error): void
+    {
+        try {
+            $webhook->error = $error;
+            $webhook->save();
+        } catch (Throwable $e) {
+            resolve('log')->error("[fof/webhooks] webhook $webhook->id: ".$webhook->hideUrl($e->getMessage()));
+        }
     }
 
     /**
@@ -132,10 +175,29 @@ abstract class Adapter
      */
     protected function request(string $url, array $json): ResponseInterface
     {
-        return $this->client->request('POST', $url, [
+        $response = $this->client->request('POST', $url, [
             'json'            => mb_convert_encoding($json, 'UTF-8', 'auto'),
             'allow_redirects' => false,
         ]);
+
+        // Guzzle throws for 4xx and 5xx itself.
+        if (intdiv($response->getStatusCode(), 100) !== 2) {
+            throw new RequestException('Unexpected status '.$response->getStatusCode(), new Request('POST', $url), $response);
+        }
+
+        return $response;
+    }
+
+    /**
+     * @return array{connect_timeout: float, timeout: float} In seconds
+     */
+    protected function timeouts(): array
+    {
+        $config = resolve(Config::class)['webhooks'] ?? [];
+        // Queue workers stop a job after 60 seconds by default.
+        $limit = fn (string $name, int $default) => is_numeric($config[$name] ?? null) && $config[$name] > 0 ? min((float) $config[$name], 45) : $default;
+
+        return ['connect_timeout' => $limit('connect_timeout', 5), 'timeout' => $limit('timeout', 15)];
     }
 
     /**
@@ -165,35 +227,16 @@ abstract class Adapter
         return $webhookTitle ?: $this->settings->get('forum_title');
     }
 
-    private function logException(Webhook $webhook, Response $response, Throwable $e, bool $handled = false): void
+    /**
+     * To error trackers such as Sentry, for what isn't the receiver's answer. The log has it already.
+     */
+    protected function report(DeliveryException $e): void
     {
-        resolve('log')->error(
-            sprintf(
-                "[fof/webhooks] %s: %s > %s error
-\t- \$webhook = %s
-\t- \$response = %s \n
-\t%s",
-                self::NAME,
-                get_class($response->event),
-                $handled ? 'webhook' : 'unknown',
-                $webhook->url,
-                $response,
-                $handled
-                    ? $e
-                    : sprintf("%s\n%s", $e->getMessage(), $e->getTraceAsString())
-            )
-        );
+        /** @var Reporter[] $reporters */
+        $reporters = Container::getInstance()->tagged(Reporter::class);
 
-        // Use reporters (e.g. Sentry) if it's an "unhandled" exception
-        if (!$this->exception || !($e instanceof $this->exception)) {
-            /** @var Reporter[] $reporters */
-            $reporters = Container::getInstance()->tagged(Reporter::class);
-
-            foreach ($reporters as $reporter) {
-                if ($reporter instanceof LogReporter) {
-                    continue;
-                }
-
+        foreach ($reporters as $reporter) {
+            if (!$reporter instanceof LogReporter) {
                 $reporter->report($e);
             }
         }

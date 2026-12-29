@@ -29,8 +29,10 @@ use Flarum\User\User;
 use GuzzleHttp\Client;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
+use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Contracts\Container\Container;
+use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 abstract class WebhooksTestCase extends TestCase
@@ -61,11 +63,14 @@ abstract class WebhooksTestCase extends TestCase
     protected const RESTRICTED_TAG = 2;
     protected const OTHER_TAG = 3;
 
-    /** @var array<int, array{request: \Psr\Http\Message\RequestInterface}> */
+    /** @var array<int, array{request: RequestInterface, options: array}> */
     protected array $requests = [];
 
     /** What the receivers answer. */
     protected ?Response $response = null;
+
+    /** @var array<string, list<Response|callable>> Answers for the webhook with the given name, in turn; the last one repeats. */
+    protected array $answers = [];
 
     private int $webhookId = 0;
 
@@ -75,7 +80,12 @@ abstract class WebhooksTestCase extends TestCase
 
         $this->extension('flarum-tags', 'flarum-flags', 'flarum-approval', 'fof-webhooks');
 
-        $handler = HandlerStack::create(fn () => \GuzzleHttp\Promise\Create::promiseFor($this->response ?? new Response(200)));
+        $handler = HandlerStack::create(function (RequestInterface $request) {
+            $name = substr($request->getUri()->getPath(), 1);
+            $answer = count($this->answers[$name] ?? []) > 1 ? array_shift($this->answers[$name]) : $this->answers[$name][0] ?? null;
+
+            return is_callable($answer) ? $answer($request) : Create::promiseFor($answer ?? $this->response ?? new Response(200));
+        });
         $handler->push(Middleware::history($this->requests));
         $client = new Client(['handler' => $handler]);
 

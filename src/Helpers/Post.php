@@ -26,7 +26,7 @@ class Post
      */
     public static function getContent(?\Flarum\Post\Post $post, ?Webhook $webhook = null): ?string
     {
-        if (!$post instanceof CommentPost) {
+        if (!$post instanceof CommentPost || ($post->getAttributes()['content'] ?? null) === null) {
             return null;
         }
 
