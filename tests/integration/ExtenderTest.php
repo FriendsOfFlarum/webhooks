@@ -8,6 +8,7 @@
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
+
 namespace FoF\Webhooks\Tests\integration;
 
 use Carbon\Carbon;
@@ -164,7 +165,7 @@ class ExtenderTest extends DeliveryTestCase
     public function records_with_several_keys_are_kept(): void
     {
         $this->app();
-        $model = new class extends Model {
+        $model = new class() extends Model {
             public $incrementing = false;
             protected $primaryKey = null;
         };

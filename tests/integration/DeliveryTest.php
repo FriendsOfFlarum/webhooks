@@ -8,6 +8,7 @@
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
+
 namespace FoF\Webhooks\Tests\integration;
 
 use Carbon\Carbon;
@@ -15,7 +16,6 @@ use Flarum\Discussion\Discussion;
 use Flarum\Discussion\Event\Renamed;
 use Flarum\Extend;
 use Flarum\Foundation\ErrorHandling\Reporter;
-use Flarum\Group\Event\Created;
 use Flarum\Group\Group;
 use Flarum\Post\Event\Posted;
 use Flarum\Post\Post;
@@ -640,7 +640,7 @@ class DeliveryTest extends DeliveryTestCase
             .serialize('name').serialize(Posted::class)
             .serialize('event').serialize(\Opis\Closure\serialize($event)).'}';
         $this->app()->getContainer()->make('flarum.queue.connection')->pushRaw(json_encode([
-            'uuid' => 'legacy', 'displayName' => HandleEvent::class, 'job' => 'Illuminate\Queue\CallQueuedHandler@call',
+            'uuid'     => 'legacy', 'displayName' => HandleEvent::class, 'job' => 'Illuminate\Queue\CallQueuedHandler@call',
             'maxTries' => null, 'data' => ['commandName' => HandleEvent::class, 'command' => $command],
         ]));
 
