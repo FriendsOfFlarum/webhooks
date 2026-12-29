@@ -37,7 +37,7 @@ class Restored extends Action
                 '/'.$event->post->number
             )
             ->setDescription(Post::getContent($event->post, $webhook))
-            ->setAuthor($event->actor)
+            ->setAuthor($this->actor($webhook, $event))
             ->setColor('26de81')
             ->setTimestamp(Carbon::now());
     }

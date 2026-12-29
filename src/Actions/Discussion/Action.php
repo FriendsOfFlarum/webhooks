@@ -11,9 +11,7 @@
 
 namespace FoF\Webhooks\Actions\Discussion;
 
-use Flarum\Discussion\Discussion;
-use Flarum\Extension\ExtensionManager;
-use Flarum\User\Guest;
+use FoF\Webhooks\Audience;
 use FoF\Webhooks\Models\Webhook;
 
 /**
@@ -28,20 +26,6 @@ abstract class Action extends \FoF\Webhooks\Action
      */
     public function ignore(Webhook $webhook, $event): bool
     {
-        /**
-         * @var Discussion $discussion
-         */
-        $discussion = $event->discussion;
-        $post = $discussion->firstPost ?? $discussion->posts()->where('number', 1)->first();
-
-        if ($post && $webhook->asGuest() && !$post->isVisibleTo(new Guest())) {
-            return true;
-        }
-
-        $tagIds = $webhook->tag_id;
-        $tagsIsEnabled = resolve(ExtensionManager::class)->isEnabled('flarum-tags');
-
-        /** @phpstan-ignore-next-line */
-        return !empty($tagIds) && $tagsIsEnabled && !$discussion->tags()->whereIn('id', $webhook->tag_id)->exists();
+        return !resolve(Audience::class)->includes($webhook, $event->discussion);
     }
 }

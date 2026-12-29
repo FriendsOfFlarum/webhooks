@@ -12,7 +12,6 @@
 namespace FoF\Webhooks\Actions\Group;
 
 use Carbon\Carbon;
-use FoF\Webhooks\Action;
 use FoF\Webhooks\Models\Webhook;
 use FoF\Webhooks\Response;
 
@@ -29,7 +28,7 @@ class Renamed extends Action
             ->setTitle(
                 $this->translate('group.renamed', $event->group->name_singular)
             )
-            ->setAuthor($event->actor)
+            ->setAuthor($this->actor($webhook, $event))
             ->setColor('34495e')
             ->setTimestamp(Carbon::now());
     }

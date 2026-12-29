@@ -48,7 +48,7 @@ abstract class Adapter
 
     public function __construct(protected SettingsRepositoryInterface $settings)
     {
-        $this->client = new Client();
+        $this->client = resolve(Client::class);
     }
 
     /**

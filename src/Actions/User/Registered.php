@@ -11,7 +11,6 @@
 
 namespace FoF\Webhooks\Actions\User;
 
-use FoF\Webhooks\Action;
 use FoF\Webhooks\Response;
 
 /**

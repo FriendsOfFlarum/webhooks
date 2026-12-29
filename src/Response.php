@@ -18,23 +18,26 @@ use FoF\Webhooks\Models\Webhook;
 
 class Response
 {
-    public ?string $title;
+    public ?string $title = null;
 
-    public ?string $url;
+    public ?string $url = null;
 
-    public ?string $description;
+    public ?string $description = null;
 
-    public ?string $color;
+    public ?string $color = null;
 
-    public ?string $tags;
+    public ?string $tags = null;
 
-    public ?string $timestamp;
+    public ?string $timestamp = null;
 
-    public ?User $author;
+    public ?User $author = null;
 
     public object $event;
 
-    protected ?Webhook $webhook;
+    protected ?Webhook $webhook = null;
+
+    /** @var string[]|null */
+    protected ?array $tagNames = null;
 
     public function __construct(protected UrlGenerator $urlGenerator)
     {
@@ -74,7 +77,7 @@ class Response
         return $this;
     }
 
-    public function setAuthor(User $author): self
+    public function setAuthor(?User $author): self
     {
         $this->author = $author;
 
@@ -107,7 +110,7 @@ class Response
 
     public function getAuthorUrl(): ?string
     {
-        return $this->author->exists ? $this->urlGenerator->to('forum')->route('user', [
+        return $this->author?->exists ? $this->urlGenerator->to('forum')->route('user', [
             'username' => $this->author->username,
         ]) : null;
     }
@@ -119,12 +122,12 @@ class Response
 
     public function getIncludeTags(): bool
     {
-        return $this->webhook->include_tags;
+        return $this->webhook->include_tags && $this->getTags();
     }
 
     public function getTags(): ?array
     {
-        return $this->webhook->appliedTags();
+        return $this->tagNames ??= $this->webhook->appliedTags();
     }
 
     public function getWebhookName(): ?string
@@ -142,10 +145,11 @@ class Response
     protected function setWebhook(Webhook $webhook): void
     {
         $this->webhook = $webhook;
+        $this->tagNames = null;
     }
 
     public function __toString()
     {
-        return "Response{title=$this->title,url=$this->url,author={$this->author->display_name}}";
+        return "Response{title=$this->title,url=$this->url,author={$this->author?->display_name}}";
     }
 }

@@ -53,7 +53,7 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
             'title'       => substr($response->title, 0, 256),
             'url'         => $response->url,
             'description' => $response->description ? substr($response->description, 0, 2048) : null,
-            'author'      => $response->author->exists ? [
+            'author'      => $response->author?->exists ? [
                 'name'     => substr($response->author->display_name, 0, 256),
                 'url'      => $response->getAuthorUrl(),
                 'icon_url' => $response->author->avatar_url,

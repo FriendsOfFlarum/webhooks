@@ -69,19 +69,19 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
         return [
             'title' => $response->title,
 
-            'activityImage'    => $response->author->avatar_url,
-            'activityTitle'    => $response->author->display_name,
-            'activitySubtitle' => "[$user]($user)",
+            'activityImage'    => $response->author?->avatar_url,
+            'activityTitle'    => $response->author?->display_name,
+            'activitySubtitle' => $user ? "[$user]($user)" : null,
             'activityText'     => $response->description,
 
-            'potentialAction' => [[
+            'potentialAction' => $response->url ? [[
                 '@type'   => 'OpenUri',
                 'name'    => 'View',
                 'targets' => [[
                     'os'  => 'default',
                     'uri' => $response->url,
                 ]],
-            ]],
+            ]] : [],
         ];
     }
 

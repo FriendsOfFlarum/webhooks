@@ -12,8 +12,10 @@
 namespace FoF\Webhooks\Models;
 
 use Flarum\Database\AbstractModel;
+use Flarum\Extension\ExtensionManager;
 use Flarum\Group\Group;
 use Flarum\Tags\Tag;
+use Flarum\User\Guest;
 use FoF\Webhooks\Adapters\Adapters;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -75,7 +77,15 @@ class Webhook extends AbstractModel
 
     public function appliedTags(): array
     {
-        return Tag::query()->select('name')->whereIn('id', $this->tag_id)->pluck('name')->toArray();
+        if (!resolve(ExtensionManager::class)->isEnabled('flarum-tags')) {
+            return [];
+        }
+
+        return Tag::query()
+            ->whereIn('id', $this->tag_id)
+            ->when($this->asGuest(), fn ($query) => $query->whereVisibleTo(new Guest()))
+            ->pluck('name')
+            ->toArray();
     }
 
     public function getIncludeTags(): bool

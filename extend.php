@@ -29,6 +29,9 @@ return [
 
     new Extend\ApiResource(Api\WebhookResource::class),
 
+    (new Extend\ServiceProvider())
+        ->register(AudienceServiceProvider::class),
+
     (new Extend\Event())
         ->subscribe(Listener\TriggerListener::class),
 ];
