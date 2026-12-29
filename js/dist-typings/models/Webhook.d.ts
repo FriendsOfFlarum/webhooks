@@ -1,0 +1,33 @@
+import Model from 'flarum/common/Model';
+import type { ApiResponseSingle } from 'flarum/common/Store';
+import type Tag from 'ext:flarum/tags/common/models/Tag';
+export default class Webhook extends Model {
+    service: () => string;
+    url: () => string;
+    error: () => string | null;
+    events: () => string[];
+    tagId: () => string[];
+    groupId: () => string | null;
+    extraText: () => string | null;
+    name: () => string | null;
+    isValid: () => boolean;
+    usePlainText: () => boolean;
+    maxPostContentLength: () => number | null;
+    includeTags: () => boolean;
+    /** How many saves and deletes haven't been answered yet. */
+    pendingRequests: number;
+    protected lastRequest: Promise<unknown>;
+    tags(): Tag[];
+    /**
+     * Whether it only sends what guests can see. As on the server, that goes for one whose group is
+     * gone, and any group other than guests is sent everything.
+     */
+    isPublic(): boolean;
+    save(...args: Parameters<Model['save']>): Promise<ApiResponseSingle<this>>;
+    delete(...args: Parameters<Model['delete']>): ReturnType<Model['delete']>;
+    /**
+     * Sends one request at a time: each response, and the rollback of a failed save, carries
+     * every attribute, so an overlapping one would put back values that have since changed.
+     */
+    protected enqueue<T>(request: () => Promise<T>): Promise<T>;
+}
