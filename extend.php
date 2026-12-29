@@ -19,6 +19,7 @@ use FoF\Webhooks\Listener\TriggerListener;
 return [
     (new Extend\Frontend('admin'))
         ->js(__DIR__.'/js/dist/admin.js')
+        ->jsDirectory(__DIR__.'/js/dist/admin')
         ->css(__DIR__.'/resources/less/admin.less')
         ->content(function (Document $document) {
             $document->payload['fof-webhooks.services'] = array_keys(Adapters::all());
@@ -28,6 +29,9 @@ return [
     new Extend\Locales(__DIR__.'/resources/locale'),
 
     new Extend\ApiResource(Api\WebhookResource::class),
+
+    (new Extend\Settings())
+        ->default('fof-webhooks.debug', false),
 
     (new Extend\ServiceProvider())
         ->register(AudienceServiceProvider::class),

@@ -1,53 +1,68 @@
 .WebhookContent {
   margin-top: 20px;
-  margin-right: 20px;
-  position: relative;
+
+  .Webhooks {
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid var(--control-bg);
+  }
+
+  .Webhooks-tagsError {
+    margin: 10px 0;
+  }
+
+  .Webhooks-loadError {
+    text-align: center;
+  }
 }
 
 .Webhooks--row {
   margin: 10px 0;
 
+  @media @phone {
+    margin: 25px 0;
+  }
+
+  &.Webhooks--create {
+    margin-top: 40px;
+  }
+
   .Webhook-input {
     display: flex;
-    flex-direction: row;
-    flex-basis: fit-content;
-
-    .TagsLabel {
-      flex-grow: 1;
-      white-space: nowrap;
-      align-self: center;
-      cursor: pointer;
-    }
-
-    > .Select, > button, > input, > div, .TagsLabel {
-      margin: 0 5px;
-    }
-
-    > :first-child {
-      margin-left: 0;
-    }
-
-    > :last-child {
-      margin-right: 0;
-    }
-
-    .Select {
-      flex-shrink: 1;
-    }
+    gap: 10px;
 
     .Webhook-url {
-      flex-grow: 1;
+      flex: 1 1 0;
+      min-width: 0;
 
       &::placeholder {
         font-style: italic;
       }
     }
 
+    .Webhook-tags {
+      min-width: 0;
+      height: auto;
+      white-space: normal;
+    }
+
     .Webhook-button {
-      &.loading {
-        .Button-icon {
-          display: none !important;
-        }
+      flex-shrink: 0;
+
+      &.loading .Button-icon {
+        display: none;
+      }
+    }
+
+    @media @phone {
+      flex-wrap: wrap;
+
+      .Select, .Webhook-url {
+        flex-basis: 100%;
+      }
+
+      .Webhook-tags {
+        flex-grow: 1;
       }
     }
   }
@@ -56,97 +71,64 @@
     margin: 5px 0;
     padding: 5px 10px;
 
-    &:last-of-type {
+    &:last-child {
       margin-bottom: 20px;
-    }
-  }
-
-  &:last-of-type {
-    margin-top: 40px;
-
-    &:first-of-type {
-      margin-top: 10px;
     }
   }
 }
 
 .FofWebhooksModal {
-
-  .Form-group.hasLoading {
-    > div {
-      position: relative;
-    }
-
-    .LoadingIndicator {
-      position: absolute;
-      top: 8px;
-      right: 15px;
-    }
-  }
-
   .Dropdown-toggle .icon {
-    margin-right: 10px;
+    margin-inline-end: 10px;
   }
 
-  .Form-group {
+  .Form-group, .FieldSet {
     gap: 6px;
   }
 
-  .Webhook-events {
+  .Webhook-eventGroups {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 20px 10px;
+    margin-top: 20px;
 
-    > div {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      width: 100%;
+    h3 {
+      margin: 0 0 10px;
+    }
+  }
 
-      h2 {
-        flex-basis: 100%;
-        text-transform: uppercase;
-        margin: 0;
-      }
+  .Webhook-events .Checkbox--switch {
+    --left-pad: 50px;
 
-      > div {
-        flex-basis: 33%;
+    margin: 0 0 10px;
+
+    input[type="checkbox"] {
+      width: 40px;
+      height: 20px;
+      top: 0;
+    }
+
+    .Checkbox-display {
+      width: 40px;
+      height: 20px;
+      margin-top: -1px;
+
+      &::before {
+        width: 18px;
+        height: 18px;
+        top: 1px;
+        inset-inline-start: 1px;
       }
     }
 
-    .Checkbox {
-      &:last-of-type {
-        margin-bottom: 20px;
-      }
-      &:first-of-type {
-        margin-top: -10px;
-      }
+    &.on .Checkbox-display::before {
+      inset-inline-start: 21px;
+    }
 
-      margin-bottom: 10px;
-      padding-left: 50px;
-
-      .Checkbox-display {
-        width: 40px;
-        height: 20px;
-        margin-top: -1px;
-        margin-left: -50px;
-
-        &::before {
-          width: 18px;
-          height: 18px;
-          top: 1px;
-          left: 1px;
-        }
-      }
-
-      &.on {
-        .Checkbox-display::before {
-          left: 21px;
-        }
-      }
-
-      .LoadingIndicator-container {
-        transform: scale(0.7);
-        margin-top: -4px;
-        margin-left: -1px;
-      }
+    .LoadingIndicator-container {
+      transform: scale(0.7);
+      margin-top: -4px;
+      margin-inline-start: -1px;
     }
   }
 }

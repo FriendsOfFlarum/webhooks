@@ -12,6 +12,10 @@
     "declarationDir": "./dist-typings",
     "baseUrl": ".",
     "paths": {
+      // Core's typings import these, and can't find them from vendor/.
+      "dayjs": ["./node_modules/flarum-tsconfig/node_modules/dayjs", "./node_modules/dayjs"],
+      "mithril": ["./node_modules/flarum-tsconfig/node_modules/@types/mithril", "./node_modules/@types/mithril"],
+      "mithril/*": ["./node_modules/flarum-tsconfig/node_modules/@types/mithril/*", "./node_modules/@types/mithril/*"],
       "flarum/*": ["../vendor/flarum/core/js/dist-typings/*"],
       "ext:flarum/tags/*": ["../vendor/flarum/tags/js/dist-typings/*"]
     }

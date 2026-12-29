@@ -1,158 +1,262 @@
-import app from 'flarum/admin/app';
-import ExtensionPage, { ExtensionPageAttrs } from 'flarum/admin/components/ExtensionPage';
-import Stream from 'flarum/common/utils/Stream';
-import Button from 'flarum/common/components/Button';
-import Select from 'flarum/common/components/Select';
-import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
+import type Mithril from 'mithril';
 
-import SettingsListItem from './SettingsListItem';
-import Mithril from 'mithril';
-import { SaveSubmitEvent } from 'flarum/admin/components/AdminPage';
+import app from 'flarum/admin/app';
+import ExtensionPage, { type ExtensionPageAttrs } from 'flarum/admin/components/ExtensionPage';
+import Alert from 'flarum/common/components/Alert';
+import Button from 'flarum/common/components/Button';
+import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
+import Placeholder from 'flarum/common/components/Placeholder';
+import Select from 'flarum/common/components/Select';
+import extractText from 'flarum/common/utils/extractText';
+import generateElementId from 'flarum/common/utils/generateElementId';
+import ItemList from 'flarum/common/utils/ItemList';
+import type RequestError from 'flarum/common/utils/RequestError';
+import Stream from 'flarum/common/utils/Stream';
+
+import SettingsListItem, { type TagsStatus } from './SettingsListItem';
+import type Webhook from '../models/Webhook';
+import validationMessage from '../utils/validationMessage';
 
 export default class WebhooksPage extends ExtensionPage {
   services!: Record<string, string>;
-  values!: Record<string, Stream<string>>;
+
+  /**
+   * The webhooks the API listed. The store can also hold ones another admin has since deleted.
+   */
+  webhooks: Webhook[] = [];
+  webhooksStatus: 'loading' | 'loaded' | 'failed' = 'loading';
+  tagsStatus: TagsStatus = 'disabled';
 
   newWebhook!: {
     service: Stream<string>;
     url: Stream<string>;
-    loading: Stream<boolean>;
+    loading: boolean;
+    error: string | null;
   };
 
-  loadingData!: Stream<boolean>;
+  protected readonly newWebhookErrorId = generateElementId();
 
-  oninit(vnode: Mithril.Vnode<ExtensionPageAttrs, this>): any {
+  oninit(vnode: Mithril.Vnode<ExtensionPageAttrs, this>) {
     super.oninit(vnode);
 
     const services = app.data['fof-webhooks.services'] as string[];
 
-    this.values = {};
-    this.services = services.reduce(
-      (o, service) => {
-        o[service] = app.translator.trans(`fof-webhooks.admin.settings.services.${service}`, {}, true);
-        return o;
-      },
-      {} as typeof this.services
+    this.services = Object.fromEntries(
+      services.map((service) => [service, app.translator.trans(`fof-webhooks.admin.settings.services.${service}`, {}, true)])
     );
 
-    this.newWebhook = {
-      service: Stream('discord'),
-      url: Stream(''),
-      loading: Stream(false),
-    };
+    this.newWebhook = { service: Stream(services[0]), url: Stream(''), loading: false, error: null };
 
-    this.loadingData = Stream(true);
+    this.loadWebhooks();
+    if ('flarum-tags' in flarum.extensions) this.loadTags();
   }
 
-  oncreate(vnode: Mithril.VnodeDOM<ExtensionPageAttrs, this>) {
-    super.oncreate(vnode);
+  async loadWebhooks() {
+    this.webhooksStatus = 'loading';
 
-    Promise.all([app.store.find('fof-webhooks'), this.isTagsEnabled() && app.store.find('tags')]).then(() => {
-      this.loadingData(false);
-      m.redraw();
-    });
+    try {
+      this.webhooks = [...(await app.store.find<Webhook[]>('fof-webhooks'))];
+      this.webhooksStatus = 'loaded';
+    } catch {
+      this.webhooksStatus = 'failed';
+    }
+
+    m.redraw();
+  }
+
+  async loadTags() {
+    this.tagsStatus = 'loading';
+
+    try {
+      await app.tagList.load(['parent']);
+      this.tagsStatus = 'loaded';
+    } catch {
+      this.tagsStatus = 'failed';
+    }
+
+    m.redraw();
   }
 
   content() {
-    const webhooks = app.store.all('fof-webhooks');
-
-    if (this.loadingData()) {
-      return <LoadingIndicator />;
-    }
-
     return (
       <div className="WebhookContent">
-        <div className="container">
-          <div className="Form-group">
-            {this.buildSettingComponent({
-              type: 'boolean',
-              setting: 'fof-webhooks.debug',
-              label: app.translator.trans('fof-webhooks.admin.settings.debug_label'),
-              help: app.translator.trans('fof-webhooks.admin.settings.debug_help'),
-              loading: this.loading,
-              onchange: this.updateDebug.bind(this),
-            })}
-          </div>
-
-          <hr />
-
-          <form>
-            <p className="helpText">{app.translator.trans('fof-webhooks.admin.settings.help.general')}</p>
-            {this.isTagsEnabled() && <p className="helpText">{app.translator.trans('fof-webhooks.admin.settings.help.tags')}</p>}
-            <fieldset>
-              <div className="Webhooks--Container">
-                {webhooks.map((webhook) => (
-                  <SettingsListItem webhook={webhook} services={this.services} key={webhook.id()} />
-                ))}
-                <div className="Webhooks--row">
-                  <div className="Webhook-input">
-                    <Select options={this.services} value={this.newWebhook.service()} onchange={this.newWebhook.service} />
-
-                    <input
-                      className="FormControl Webhook-url"
-                      type="url"
-                      placeholder={app.translator.trans('fof-webhooks.admin.settings.help.url')}
-                      bidi={this.newWebhook.url}
-                      onkeypress={this.onkeypress.bind(this)}
-                    />
-
-                    <Button
-                      type="button"
-                      loading={this.newWebhook.loading()}
-                      className="Button Button--success Webhook-button"
-                      icon="fas fa-plus"
-                      onclick={this.addWebhook.bind(this)}
-                    >
-                      {app.translator.trans('fof-webhooks.admin.settings.item.create_button')}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </fieldset>
-          </form>
-        </div>
+        <div className="container">{this.contentItems().toArray()}</div>
       </div>
     );
   }
 
-  addWebhook() {
-    if (this.newWebhook.loading()) return;
+  contentItems(): ItemList<Mithril.Children> {
+    const items = new ItemList<Mithril.Children>();
 
-    this.newWebhook.loading(true);
+    items.add('settings', this.settingsForm(), 20);
+    items.add('webhooks', <div className="Webhooks">{this.webhooksItems().toArray()}</div>, 10);
 
-    return app.store
-      .createRecord('fof-webhooks')
-      .save({
-        service: this.newWebhook.service(),
-        url: this.newWebhook.url(),
-      })
-      .then(() => {
-        this.newWebhook.service('discord');
-        this.newWebhook.url('');
-        this.newWebhook.loading(false);
-
-        m.redraw();
-      })
-      .catch(() => {
-        this.newWebhook.loading(false);
-
-        m.redraw();
-      });
+    return items;
   }
 
-  onkeypress(e: KeyboardEvent) {
-    if (e.key === 'Enter') {
-      this.addWebhook();
+  webhooksItems(): ItemList<Mithril.Children> {
+    const items = new ItemList<Mithril.Children>();
+
+    items.add(
+      'help',
+      <div className="Webhooks-help">
+        <p className="helpText">{app.translator.trans('fof-webhooks.admin.settings.help.general')}</p>
+        {this.tagsStatus !== 'disabled' && <p className="helpText">{app.translator.trans('fof-webhooks.admin.settings.help.tags')}</p>}
+      </div>,
+      40
+    );
+
+    if (this.webhooksStatus === 'loading') {
+      items.add('loading', <LoadingIndicator />, 20);
+
+      return items;
     }
+
+    if (this.webhooksStatus === 'failed') {
+      items.add('loadError', this.loadError(), 20);
+
+      return items;
+    }
+
+    if (this.tagsStatus === 'failed') {
+      items.add('tagsError', this.tagsError(), 30);
+    }
+
+    items.add('list', <div className="Webhooks--Container">{this.webhooks.map(this.webhookRow.bind(this))}</div>, 20);
+    items.add('create', this.createForm(), 10);
+
+    return items;
   }
 
-  isTagsEnabled() {
-    return !!flarum.extensions['flarum-tags'];
+  webhookRow(webhook: Webhook): Mithril.Children {
+    return (
+      <SettingsListItem
+        key={webhook.id()}
+        webhook={webhook}
+        services={this.services}
+        tagsStatus={this.tagsStatus}
+        ondelete={this.removeWebhook.bind(this)}
+      />
+    );
   }
 
-  updateDebug(state: boolean) {
-    this.setting('fof-webhooks.debug')(state);
+  loadError(): Mithril.Children {
+    return (
+      <div className="Webhooks-loadError">
+        <Placeholder text={app.translator.trans('fof-webhooks.admin.errors.load_failed')} />
+        <Button className="Button" icon="fas fa-sync-alt" onclick={this.loadWebhooks.bind(this)}>
+          {app.translator.trans('fof-webhooks.admin.settings.retry_button')}
+        </Button>
+      </div>
+    );
+  }
 
-    return this.saveSettings(new Event('') as SaveSubmitEvent);
+  tagsError(): Mithril.Children {
+    return (
+      <Alert
+        className="Webhooks-tagsError"
+        type="error"
+        dismissible={false}
+        controls={[
+          <Button className="Button Button--link" onclick={this.loadTags.bind(this)}>
+            {app.translator.trans('fof-webhooks.admin.settings.retry_button')}
+          </Button>,
+        ]}
+      >
+        {app.translator.trans('fof-webhooks.admin.errors.tags_load_failed')}
+      </Alert>
+    );
+  }
+
+  createForm(): Mithril.Children {
+    return (
+      <form className="Webhooks--row Webhooks--create" onsubmit={this.addWebhook.bind(this)}>
+        <div className="Webhook-input">{this.newWebhookItems().toArray()}</div>
+
+        {!!this.newWebhook.error && (
+          <Alert id={this.newWebhookErrorId} className="Webhook-error" type="error" role="alert" dismissible={false}>
+            {this.newWebhook.error}
+          </Alert>
+        )}
+      </form>
+    );
+  }
+
+  newWebhookItems(): ItemList<Mithril.Children> {
+    const items = new ItemList<Mithril.Children>();
+
+    items.add(
+      'service',
+      <Select
+        options={this.services}
+        value={this.newWebhook.service()}
+        onchange={this.newWebhook.service}
+        aria-label={extractText(app.translator.trans('fof-webhooks.admin.settings.item.service_label'))}
+      />,
+      30
+    );
+
+    items.add(
+      'url',
+      <input
+        className="FormControl Webhook-url"
+        type="url"
+        required
+        placeholder={extractText(app.translator.trans('fof-webhooks.admin.settings.help.url'))}
+        aria-label={extractText(app.translator.trans('fof-webhooks.admin.settings.item.url_label'))}
+        aria-invalid={this.newWebhook.error ? 'true' : undefined}
+        aria-describedby={this.newWebhook.error ? this.newWebhookErrorId : undefined}
+        bidi={this.newWebhook.url}
+      />,
+      20
+    );
+
+    items.add(
+      'submit',
+      <Button type="submit" loading={this.newWebhook.loading} className="Button Button--success Webhook-button" icon="fas fa-plus">
+        {app.translator.trans('fof-webhooks.admin.settings.item.create_button')}
+      </Button>,
+      10
+    );
+
+    return items;
+  }
+
+  async addWebhook(e: SubmitEvent) {
+    e.preventDefault();
+
+    if (this.newWebhook.loading) return;
+
+    this.newWebhook.loading = true;
+    this.newWebhook.error = null;
+
+    try {
+      const webhook = await app.store
+        .createRecord<Webhook>('fof-webhooks')
+        .save(this.newWebhookData(), { errorHandler: this.onCreateError.bind(this) });
+
+      this.webhooks.push(webhook);
+      this.newWebhook.url('');
+    } catch {
+      // Shown by `onCreateError()` or core's alert.
+    }
+
+    this.newWebhook.loading = false;
+    m.redraw();
+  }
+
+  newWebhookData(): Record<string, unknown> {
+    return { service: this.newWebhook.service(), url: this.newWebhook.url() };
+  }
+
+  protected onCreateError(error: RequestError): void | false {
+    this.newWebhook.error = validationMessage(error);
+
+    // Leaves anything but a validation error to core's alert.
+    if (!this.newWebhook.error) return false;
+  }
+
+  removeWebhook(webhook: Webhook) {
+    this.webhooks = this.webhooks.filter((other) => other !== webhook);
   }
 }
