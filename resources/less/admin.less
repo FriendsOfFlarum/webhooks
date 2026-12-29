@@ -171,10 +171,6 @@
       margin: 0;
       color: var(--heading-color);
     }
-
-    .Button {
-      padding: 0;
-    }
   }
 
   &-tags {
@@ -188,6 +184,11 @@
     }
   }
 
+  &-eventGroupHeader .Button,
+  &-deletedTags .Button {
+    padding: 0;
+  }
+
   &-deletedTags {
     display: flex;
     flex-wrap: wrap;
@@ -195,9 +196,5 @@
     gap: 0 10px;
     margin-top: 10px;
     color: var(--validation-error-color);
-
-    .Button {
-      padding: 0;
-    }
   }
 }

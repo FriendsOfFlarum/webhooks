@@ -17,7 +17,7 @@ import type Tag from 'ext:flarum/tags/common/models/Tag';
 import type Webhook from '../models/Webhook';
 import { registeredEvents } from '../utils/events';
 import { serviceHelp, serviceName, services, translated } from '../utils/services';
-import { deletedTags, findTags, refreshTags, tagsKnown, tagsText } from '../utils/tags';
+import { findTags, isDeleted, refreshTags, tagsKnown, tagsText } from '../utils/tags';
 
 const EVENT_GROUP_PRIORITIES: Record<string, number> = {
   'flarum.discussion': 50,
@@ -59,7 +59,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
   loadingTags = false;
 
   /**
-   * Whether the form is for adding a webhook. It stays so while it closes after that.
+   * Unlike `webhook.exists`, it stays the same while the form closes after adding one.
    */
   protected adding!: boolean;
 
@@ -193,13 +193,22 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     const groups: Record<string, WebhookEvent[]> = {};
 
     registeredEvents().forEach((className) => {
-      const match = /^(.+?)\\Events?\\([a-z]+)$/i.exec(className);
-      const group = match ? match[1].toLowerCase().replace(/\\/g, '.') : 'other';
+      const { group, name } = this.parseEvent(className);
 
-      (groups[group] ??= []).push({ className, name: match?.[2] ?? className });
+      (groups[group] ??= []).push({ className, name: this.translatedEvent(group, name) ?? name });
     });
 
     return groups;
+  }
+
+  protected parseEvent(className: string): { group: string; name: string } {
+    const match = /^(.+?)\\Events?\\([a-z]+)$/i.exec(className);
+
+    return match ? { group: match[1].toLowerCase().replace(/\\/g, '.'), name: match[2] } : { group: 'other', name: className };
+  }
+
+  protected translatedEvent(group: string, name: string): string | null {
+    return translated(`fof-webhooks.admin.settings.actions.${group}.${name.toLowerCase()}`);
   }
 
   /**
@@ -209,7 +218,13 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
   unavailableEvents(): WebhookEvent[] {
     const events = new Set([...this.webhook.events(), ...this.events()]);
 
-    return [...events].filter((className) => !registeredEvents().includes(className)).map((className) => ({ className, name: className }));
+    return [...events]
+      .filter((className) => !registeredEvents().includes(className))
+      .map((className) => {
+        const { group, name } = this.parseEvent(className);
+
+        return { className, name: this.translatedEvent(group, name) ?? className };
+      });
   }
 
   eventGroupTitle(group: string): string {
@@ -252,7 +267,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
       items.add(
         className,
         <Switch state={this.events().includes(className)} onchange={(enabled: boolean) => this.toggleEvents([className], enabled)}>
-          {translated(`fof-webhooks.admin.settings.actions.${group}.${name.toLowerCase()}`) ?? name}
+          {name}
         </Switch>
       )
     );
@@ -293,7 +308,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
 
   tagsField(): Mithril.Children {
     const label = extractText(app.translator.trans('fof-webhooks.admin.modal.tags_label'));
-    const deleted = deletedTags(this.tagIds());
+    const deleted = this.tagIds().filter(isDeleted);
     const action = extractText(app.translator.trans('fof-webhooks.admin.modal.choose_tags_button'));
 
     return (
@@ -344,16 +359,16 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
       // This form was closed, or submitted, in the meantime.
       if (this.isDismissed() || this.loading) return;
 
+      const selectedTags = findTags(this.tagIds());
+      // Without the last of its tags, a webhook is sent everything, so ones the picker can't show stay.
+      const hiddenIds = this.tagIds().filter((id) => !selectedTags.some((tag) => tag.id() === id));
+
       await app.modal.show(
         component,
         {
-          selectedTags: findTags(this.tagIds()),
-          // Without the last of its tags, a webhook is sent everything, so ones the picker can't show stay.
-          onsubmit: (tags: Tag[]) => {
-            const hidden = this.tagIds().filter((id) => !app.store.getById('tags', id));
-
-            this.tagIds([...new Set([...hidden, ...tags.map((tag) => tag.id()!)])]);
-          },
+          selectedTags,
+          selectableTags: (tags: Tag[]) => tags.filter((tag) => !isDeleted(tag.id()!)),
+          onsubmit: (tags: Tag[]) => this.tagIds([...hiddenIds, ...tags.map((tag) => tag.id()!)]),
         },
         true
       );

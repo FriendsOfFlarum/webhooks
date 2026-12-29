@@ -13,7 +13,7 @@ import type RequestError from 'flarum/common/utils/RequestError';
 
 import type Webhook from '../models/Webhook';
 import { serviceName, services } from '../utils/services';
-import { deletedTags, tagsText } from '../utils/tags';
+import { isDeleted, tagsText } from '../utils/tags';
 
 const SERVICE_ICONS: Record<string, string> = {
   discord: 'fab fa-discord',
@@ -186,7 +186,7 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
       add('config', 'error', app.translator.trans('fof-webhooks.admin.errors.config_invalid', { service: serviceName(service) }), 10);
     } else if (!('flarum-tags' in flarum.extensions) && webhook.tagId().length) {
       add('config', 'error', app.translator.trans('fof-webhooks.admin.errors.tag_disabled'), 10);
-    } else if (deletedTags(webhook.tagId()).length) {
+    } else if (webhook.tagId().some(isDeleted)) {
       add('config', 'error', app.translator.trans('fof-webhooks.admin.errors.tag_invalid'), 10);
     }
 

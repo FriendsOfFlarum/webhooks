@@ -381,6 +381,12 @@ describe('events that are no longer available', () => {
     expect(eventGroup(modal, 'unavailable')).toBeNull();
   });
 
+  test('have their own name when there is a translation', () => {
+    app.translator.addTranslations({ 'fof-webhooks.admin.settings.actions.acme.crm.won': 'Deal won' });
+
+    expect(eventGroup(edit({ events: ['Acme\\Crm\\Event\\Won'] }).modal, 'unavailable').textContent).toContain('Deal won');
+  });
+
   test('are not mentioned without any', () => {
     expect(eventGroup(edit().modal, 'unavailable')).toBeNull();
   });
@@ -391,8 +397,9 @@ describe('tags', () => {
     const show = jest.spyOn(app.modal, 'show').mockResolvedValue();
     choose(modal);
     await settle();
+    expect(show).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), true);
 
-    return show.mock.calls[0][1] as unknown as Pick<ITagSelectionModalAttrs, 'selectedTags' | 'onsubmit'>;
+    return show.mock.calls[0][1] as unknown as Pick<ITagSelectionModalAttrs, 'selectedTags' | 'selectableTags' | 'onsubmit'>;
   };
   const chosen = (...ids: string[]) => ids.map((id) => app.store.getById<Tag>('tags', id)!);
   const tagsReply = (...tags: ReturnType<typeof tagData>[]) =>
@@ -400,16 +407,11 @@ describe('tags', () => {
   const choose = (modal: Element) => modal.querySelector<HTMLElement>('.WebhookEditModal-tags button')!.click();
 
   test('are chosen in a modal on top, starting from the current ones', async () => {
-    const show = jest.spyOn(app.modal, 'show').mockResolvedValue();
     const { modal } = edit({ tagId: ['5'] });
-    choose(modal);
-    await settle();
+    const { selectedTags, onsubmit } = await picker(modal);
+    expect(selectedTags!.map((tag) => tag.id())).toEqual(['5']);
 
-    const [, attrs, stacked] = show.mock.calls[0] as unknown as [unknown, { selectedTags: Tag[]; onsubmit: (tags: Tag[]) => void }, boolean];
-    expect(stacked).toBe(true);
-    expect(attrs.selectedTags.map((tag) => tag.id())).toEqual(['5']);
-
-    attrs.onsubmit([]);
+    onsubmit!([]);
     await submit(modal);
     expect(sent()).toEqual([{ tagId: [] }]);
   });
@@ -450,6 +452,27 @@ describe('tags', () => {
     expect(sent()).toEqual([{ tagId: ['5'] }]);
   });
 
+  test('that turn up while the picker is open are not lost', async () => {
+    const { modal } = edit({ tagId: ['405'] });
+    const { onsubmit } = await picker(modal);
+    app.store.pushPayload<Tag>({ data: tagData('405', 'Late') });
+    onsubmit!([]);
+    m.redraw.sync();
+
+    expect(button(modal).disabled).toBe(true);
+  });
+
+  test('that were deleted since they were loaded are not offered', async () => {
+    app.store.pushPayload<Tag[]>({ data: [tagData('406', 'Old'), tagData('408', 'Unused')] });
+    const { modal } = edit({ tagId: ['406', '407'] });
+    const { selectedTags, selectableTags } = await picker(modal);
+
+    expect(selectedTags).toEqual([]);
+    expect(selectableTags!(app.store.all<Tag>('tags')).map((tag) => tag.id())).toEqual(['5']);
+    // Other pages use the store too.
+    expect(app.store.getById('tags', '406')).toBeTruthy();
+  });
+
   test('chosen again in another order are not a change', async () => {
     tagsReply(tagData('5', 'News'), tagData('6', 'Help'));
     const { modal } = edit({ tagId: ['6', '5'] });
@@ -461,7 +484,7 @@ describe('tags', () => {
   });
 
   test('are counted while some are not loaded', () => {
-    app.store.pushPayload({ data: tagData('5', 'News') } as any);
+    app.store.pushPayload<Tag>({ data: tagData('5', 'News') });
     const { modal } = edit({ tagId: ['5', '66'] });
 
     expect(modal.querySelector('.WebhookEditModal-tags')!.textContent).toContain('webhooks.tags_text');

@@ -70,9 +70,10 @@ describe('the list', () => {
   });
 
   test('knows tags another admin added or deleted since the last visit', async () => {
+    onRequest(({ url }) => ({ body: { data: url.endsWith('/tags') ? [tagData('7', 'Old')] : webhooks } }));
     await open();
     unmount();
-    webhooks = [webhookData('1', { tagId: ['6'] }), webhookData('2', { tagId: ['5'] })];
+    webhooks = [webhookData('1', { tagId: ['6'] }), webhookData('2', { tagId: ['7'] })];
     onRequest(({ url }) => ({ body: { data: url.endsWith('/tags') ? [tagData('6', 'Fresh')] : webhooks } }));
     const page = await open();
 

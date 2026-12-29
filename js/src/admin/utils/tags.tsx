@@ -5,42 +5,37 @@ import app from 'flarum/admin/app';
 import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
 import type Tag from 'ext:flarum/tags/common/models/Tag';
 
+/**
+ * IDs the API was asked about and had no tag for, unlike those of tags that aren't loaded.
+ */
 const deletedIds = new Set<string>();
+
+export function isDeleted(id: string): boolean {
+  return deletedIds.has(id);
+}
 
 /**
  * The tags with these IDs, leaving out ones that aren't loaded or no longer exist.
  */
 export function findTags(ids: string[]): Tag[] {
-  return ids.map((id) => app.store.getById<Tag>('tags', id)).filter((tag): tag is Tag => !!tag);
+  return ids.map((id) => app.store.getById<Tag>('tags', id)).filter((tag): tag is Tag => !!tag && !isDeleted(tag.id()!));
 }
 
-/**
- * The IDs of tags known to have been deleted, rather than just not loaded.
- */
-export function deletedTags(ids: string[]): string[] {
-  return ids.filter((id) => deletedIds.has(id) && !app.store.getById('tags', id));
-}
-
-/**
- * Whether each of these IDs is either loaded or known to have been deleted.
- */
 export function tagsKnown(ids: string[]): boolean {
-  return findTags(ids).length + deletedTags(ids).length === ids.length;
+  return ids.every((id) => isDeleted(id) || app.store.getById('tags', id));
 }
 
 /**
  * Asks for the tags again, as other admins can have added or deleted some: `app.tagList.load()`
- * only does so once. Any of these IDs that isn't among them is that of a deleted tag.
+ * only does so once. Any of these IDs, or of the tags loaded before, that isn't
+ * among them is that of a deleted tag.
  */
 export async function refreshTags(ids: string[]): Promise<void> {
-  const tags = await app.tagList.query(['parent']);
+  const existing = new Set((await app.tagList.query(['parent'])).map((tag) => tag.id()));
 
-  app.store
-    .all<Tag>('tags')
-    .filter((tag) => !tags.includes(tag))
-    .forEach((tag) => app.store.remove(tag));
+  const loaded = app.store.all<Tag>('tags').map((tag) => tag.id()!);
 
-  ids.filter((id) => !app.store.getById('tags', id)).forEach((id) => deletedIds.add(id));
+  [...ids, ...loaded].forEach((id) => (existing.has(id) ? deletedIds.delete(id) : deletedIds.add(id)));
 }
 
 /**
