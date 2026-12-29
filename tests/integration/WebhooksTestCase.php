@@ -59,6 +59,12 @@ abstract class WebhooksTestCase extends TestCase
         UserEvent\Deleted::class,
     ];
 
+    protected const SERVICES = [
+        'discord'         => 'https://discord.com/api/webhooks/1/token',
+        'slack'           => 'https://webhooks.test/slack',
+        'microsoft-teams' => 'https://a.1.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/b/triggers/manual/paths/invoke?api-version=1&sig=c',
+    ];
+
     protected const PUBLIC_TAG = 1;
     protected const RESTRICTED_TAG = 2;
     protected const OTHER_TAG = 3;

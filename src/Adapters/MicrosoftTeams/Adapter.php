@@ -79,10 +79,10 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
     {
         $extraText = $response->getExtraText() ?? '';
         $before = array_values(array_filter([
-            $this->text($this->getTitle($response), ['isSubtle' => true]),
+            $this->text(Text::limit($this->getTitle($response), 256), ['isSubtle' => true]),
             // The admin's own text can have Markdown, which only a TextBlock supports.
             $extraText === '' ? null : ['type' => 'TextBlock', 'text' => $extraText, 'wrap' => true],
-            $this->text($response->title ?? '', ['weight' => 'Bolder', 'size' => 'Medium']),
+            $this->text(Text::limit($response->title ?? '', 256), ['weight' => 'Bolder', 'size' => 'Medium']),
             $this->author($response),
         ]));
         $after = $response->getIncludeTags() ? [$this->tags($response->getTags())] : [];
@@ -142,12 +142,8 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
         return $elements;
     }
 
-    /**
-     * Adds what fits of the last line.
-     */
     protected function endWith(array $elements, string $line, string $spacing, int $room): array
     {
-        // A character is at least one byte.
         $length = min(mb_strlen($line), $room);
 
         while ($length > 1) {

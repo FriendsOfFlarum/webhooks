@@ -41,9 +41,7 @@ abstract class DeliveryTestCase extends WebhooksTestCase
         ]));
     }
 
-    /**
-     * Queues a job as version 2.0 did.
-     */
+    /** Written out, as the current class serializes itself differently. */
     protected function queueAs20(object $event, array $payload = []): void
     {
         $this->queueCommand(

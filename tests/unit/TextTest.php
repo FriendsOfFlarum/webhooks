@@ -32,6 +32,8 @@ class TextTest extends TestCase
             'joined emoji'         => ['ab👨‍👩‍👧cd', 6, 'ab…'],
             'one long cluster'     => ["e\u{301}\u{301}\u{301}\u{301}\u{301}", 3, "e\u{301}…"],
             'starts with a zero'   => ["0e\u{301}xy", 3, '0…'],
+            'no room'              => ['abc', 0, ''],
+            'room for the ellipsis' => ['abc', 1, '…'],
             'wide characters'      => ['日本語日本語', 6, '日本語日本語'],
         ];
     }

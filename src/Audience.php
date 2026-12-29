@@ -110,7 +110,7 @@ class Audience
 
         $audience = $webhook->asGuest() ? 'guests' : 'admins';
         $names = $this->tagNames[$subject] ?? [];
-        $names[$audience] ??= $this->findTagNames($subject, $webhook->asGuest());
+        $names[$audience] ??= $this->findTagNames($this->answers[$subject]['tags'] ?? $this->tagIds($subject), $webhook->asGuest());
         // On the sync queue, jobs for several webhooks share the event.
         $this->tagNames[$subject] = $names;
 
@@ -118,12 +118,12 @@ class Audience
     }
 
     /**
+     * @param int[] $ids
+     *
      * @return array<int, string>
      */
-    protected function findTagNames(Discussion|Post|User|Group $subject, bool $forGuests): array
+    public function findTagNames(array $ids, bool $forGuests): array
     {
-        $ids = $this->answers[$subject]['tags'] ?? $this->tagIds($subject);
-
         if (!$ids || !$this->extensions->isEnabled('flarum-tags')) {
             return [];
         }

@@ -14,13 +14,13 @@ namespace FoF\Webhooks\Helpers;
 class Text
 {
     /**
-     * Cuts text to a number of characters, without splitting accents or joined emoji from what they belong to.
+     * Cuts text to a number of characters, without splitting accents or joined emoji from what they belong to, unless
+     * the first is longer than that by itself.
      */
     public static function cut(string $text, int $length): string
     {
         $cut = (string) grapheme_extract($text, $length, GRAPHEME_EXTR_MAXCHARS);
 
-        // One cluster can be longer than that by itself.
         return $cut === '' ? mb_substr($text, 0, $length) : $cut;
     }
 
@@ -29,6 +29,10 @@ class Text
      */
     public static function limit(string $text, int $limit): string
     {
+        if ($limit < 1) {
+            return '';
+        }
+
         return mb_strlen($text) > $limit ? rtrim(static::cut($text, $limit - 1)).'…' : $text;
     }
 }

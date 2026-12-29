@@ -37,7 +37,7 @@ class Post
         $viewer = $webhook->asGuest() ? new Guest() : null;
 
         if ($webhook->use_plain_text) {
-            $content = (new Html2Text($viewer ? $post->formatContentFor($viewer) : $post->formatContent()))->getText();
+            $content = (new Html2Text($viewer ? $post->formatContentFor($viewer) : $post->formatContent(), ['width' => 0]))->getText();
         } else {
             $content = $viewer ? $post->getContentFor($viewer) : $post->content;
         }

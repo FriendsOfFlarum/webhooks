@@ -24,6 +24,7 @@ use Flarum\Tags\Tag;
 use Flarum\User\Event as UserEvent;
 use Flarum\User\User;
 use FoF\Webhooks\Adapters\Discord\Adapter as Discord;
+use FoF\Webhooks\Adapters\MicrosoftTeams\Adapter as Teams;
 use FoF\Webhooks\Adapters\Slack\Adapter as Slack;
 use FoF\Webhooks\Jobs\HandleEvent;
 use FoF\Webhooks\Models\Webhook;
@@ -34,9 +35,6 @@ use PHPUnit\Framework\Attributes\Test;
 
 class MessageTest extends DeliveryTestCase
 {
-    protected const DISCORD = 'https://discord.com/api/webhooks/1/token';
-    protected const TEAMS = 'https://a.1.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/b/triggers/manual/paths/invoke?api-version=1&sig=c';
-
     protected const MARKUP = Fixtures\MarkupNameDriver::MARKUP;
 
     protected function setUp(): void
@@ -57,7 +55,7 @@ class MessageTest extends DeliveryTestCase
 
     protected function service(string $service, array $attributes = []): void
     {
-        $url = ['discord' => self::DISCORD, 'microsoft-teams' => self::TEAMS, 'slack' => 'https://webhooks.test/slack'][$service];
+        $url = self::SERVICES[$service];
 
         $this->webhook('hook', Group::ADMINISTRATOR_ID, compact('service', 'url') + $attributes);
     }
@@ -240,7 +238,7 @@ class MessageTest extends DeliveryTestCase
 
     public static function services(): array
     {
-        return ['discord' => ['discord'], 'slack' => ['slack'], 'teams' => ['microsoft-teams']];
+        return array_map(fn (string $service) => [$service], array_combine(array_keys(self::SERVICES), array_keys(self::SERVICES)));
     }
 
     #[Test]
@@ -358,6 +356,37 @@ class MessageTest extends DeliveryTestCase
         $this->assertLessThan(28 * 1024, strlen((string) $this->requests[0]['request']->getBody()));
         $this->assertContains('Hello', $texts);
         $this->assertStringEndsWith('…', end($texts));
+    }
+
+    #[Test]
+    public function teams_messages_with_long_titles_fit(): void
+    {
+        $card = $this->app()->getContainer()->make(Teams::class)->toArray($this->titled(str_repeat('ب', 30000)));
+
+        $this->assertSame(str_repeat('ب', 255).'…', $card['body'][1]['inlines'][0]['text']);
+    }
+
+    #[Test]
+    public function plain_text_keeps_its_own_lines(): void
+    {
+        $this->service('microsoft-teams', ['use_plain_text' => 1]);
+        $line = trim(str_repeat('مرحبا بكم ', 40));
+
+        $this->posted($line);
+
+        $this->assertContains($line, $this->runs($this->message()['attachments'][0]['content']['body']));
+    }
+
+    #[Test]
+    public function a_post_without_a_number(): void
+    {
+        $this->service('slack');
+        $this->app();
+        $this->database()->table('posts')->where('id', 12)->update(['number' => null]);
+
+        $this->posted('Imported');
+
+        $this->assertStringEndsWith('/d/1', $this->message()['attachments'][0]['title_link']);
     }
 
     public static function slackColors(): array
@@ -681,7 +710,9 @@ class MessageTest extends DeliveryTestCase
     {
         $this->service('slack');
         $this->setting('logo_path', 'logo.png');
-        $this->app()->getContainer()->make('filesystem')->set('flarum-assets', new class(...$this->diskArguments()) extends \Illuminate\Filesystem\FilesystemAdapter {
+        $filesystem = $this->app()->getContainer()->make('filesystem');
+        $disk = $filesystem->disk('flarum-assets');
+        $filesystem->set('flarum-assets', new class($disk->getDriver(), $disk->getAdapter(), $disk->getConfig()) extends \Illuminate\Filesystem\FilesystemAdapter {
             public function url($path): string
             {
                 return "https://cdn.test/$path";
@@ -692,13 +723,6 @@ class MessageTest extends DeliveryTestCase
 
         $this->assertSame('https://cdn.test/logo.png', $this->message()['icon_url']);
         $this->assertArrayNotHasKey('avatar_url', $this->message());
-    }
-
-    protected function diskArguments(): array
-    {
-        $disk = $this->app()->getContainer()->make('filesystem')->disk('flarum-assets');
-
-        return [$disk->getDriver(), $disk->getAdapter(), $disk->getConfig()];
     }
 
     #[Test]
@@ -716,7 +740,8 @@ class MessageTest extends DeliveryTestCase
 
         $this->posted('Hello');
 
-        [$discord, $slack, $teams] = $this->sent();
+        $sent = array_combine(array_map(fn (array $transaction) => $transaction['request']->getUri()->getHost(), $this->requests), $this->sent());
+        [$discord, $slack, $teams] = array_map(fn (string $url) => $sent[parse_url($url, PHP_URL_HOST)], array_values(self::SERVICES));
         $this->assertSame('Schlagworte', $discord['embeds'][0]['fields'][0]['name']);
         $this->assertSame('Schlagworte', $slack['attachments'][0]['fields'][0]['title']);
         $this->assertContains('Schlagworte ', $this->runs($teams['attachments'][0]['content']['body']));

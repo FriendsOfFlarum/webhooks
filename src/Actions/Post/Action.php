@@ -39,7 +39,8 @@ abstract class Action extends \FoF\Webhooks\Action
 
         return Response::build($event)
             ->setTitle($this->translate("post.$id", $discussion->title))
-            ->setURL('discussion', ['id' => $discussion->id, 'near' => $event->post->number])
+            // Imported posts can be without a number.
+            ->setURL('discussion', array_filter(['id' => $discussion->id, 'near' => $event->post->number]))
             ->setColor('26de81');
     }
 }
