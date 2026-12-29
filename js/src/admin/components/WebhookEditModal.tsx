@@ -297,8 +297,8 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
       // A failure to load the component is left to `show()`, which reports it.
       await Promise.all([app.tagList.load(['parent']), component().catch(() => {})]);
 
-      // This form was closed (it fades out first), or submitted, in the meantime.
-      if (!this.element.isConnected || this.element.classList.contains('out') || this.loading) return;
+      // This form was closed, or submitted, in the meantime.
+      if (this.isDismissed() || this.loading) return;
 
       await app.modal.show(
         component,
@@ -418,9 +418,6 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
 
   onsubmit(e: SubmitEvent) {
     e.preventDefault();
-
-    // `FormModal` only sees to this from Flarum 2.1.1, and a second one would add the webhook twice.
-    if (this.loading) return;
 
     this.loading = true;
     this.alertAttrs = null;

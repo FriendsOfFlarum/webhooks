@@ -1,6 +1,5 @@
 import { jest } from '@jest/globals';
 import app from 'flarum/admin/app';
-import FormModal from 'flarum/common/components/FormModal';
 import { extend } from 'flarum/common/extend';
 import Stream from 'flarum/common/utils/Stream';
 
@@ -106,10 +105,7 @@ describe('adding', () => {
     expect(sent()).toEqual([{ service: 'discord', url: 'https://example.invalid/new' }]);
   });
 
-  test('submitting twice adds it once, also where core does not see to that', async () => {
-    jest.spyOn(FormModal.prototype as any, 'submitOnce').mockImplementation(function (this: any, e: any) {
-      return this.onsubmit(e);
-    });
+  test('submitting twice adds it once', async () => {
     const modal = mountModal();
     type(field(modal, 'url'), 'https://example.invalid/new');
     submit(modal);
@@ -329,8 +325,10 @@ describe('tags', () => {
   test('are not offered once the form is closed', async () => {
     const show = jest.spyOn(app.modal, 'show').mockResolvedValue();
     const { modal } = edit();
+    // As core's `ModalManager` draws it, for a modal that isn't open any more.
+    modal.className = 'ModalManager';
+    modal.dataset.modalKey = '1';
     choose(modal);
-    unmount();
     await settle();
 
     expect(show).not.toHaveBeenCalled();
