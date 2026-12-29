@@ -27,6 +27,7 @@ class AudienceServiceProvider extends AbstractServiceProvider
     public function register(): void
     {
         $this->container->singleton(Audience::class);
+        $this->container->singleton(Deliveries::class);
     }
 
     public function boot(Dispatcher $events, Audience $audience): void

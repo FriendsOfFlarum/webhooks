@@ -19,6 +19,7 @@ use Flarum\User\Guest;
 use FoF\Webhooks\Adapters\Adapters;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Stringable;
+use Throwable;
 
 /**
  * @property string      $id
@@ -45,6 +46,8 @@ class Webhook extends AbstractModel
 
     protected $casts = ['tag_id' => 'array'];
 
+    protected $hidden = ['url'];
+
     /**
      * @param string $service
      * @param string $url
@@ -61,16 +64,54 @@ class Webhook extends AbstractModel
         return $webhook;
     }
 
+    /**
+     * @return string[]
+     */
     public function getEvents(): array
     {
-        return isset($this->events) ? json_decode($this->events, false, 512, JSON_THROW_ON_ERROR) : [];
+        $events = json_decode($this->events ?? '', true);
+
+        return is_array($events) && array_is_list($events) ? array_values(array_filter($events, is_string(...))) : [];
+    }
+
+    /**
+     * Whoever knows the URL can post to the webhook. Receivers and HTTP errors repeat it, whole or in part.
+     */
+    public function hideUrl(string $text): string
+    {
+        $needles = [];
+
+        // Guzzle encodes other characters than ASCII.
+        foreach ([$this->url, preg_replace_callback('/[^\x21-\x7E]/', fn (array $match) => rawurlencode($match[0]), $this->url)] as $url) {
+            $parts = parse_url($url) ?: [];
+            $path = $parts['path'] ?? '';
+            parse_str($parts['query'] ?? '', $query);
+            $secrets = array_filter(
+                [...explode('/', $path), rawurldecode(basename($path)), ...array_filter($query, is_string(...)), ...explode('&', $parts['query'] ?? '')],
+                fn (string $part) => strlen($part) >= 16
+            );
+            $needles = [...$needles, $url, $path.(isset($parts['query']) ? "?{$parts['query']}" : ''), $path, ...array_values($secrets)];
+        }
+
+        $needles = array_filter($needles, fn (string $needle) => strlen(trim($needle, '/')) > 3);
+        $needles = array_merge($needles, array_map(htmlspecialchars(...), $needles), array_map(fn (string $needle) => str_replace('/', '\\/', $needle), $needles));
+        usort($needles, fn (string $a, string $b) => strlen($b) <=> strlen($a));
+
+        return str_replace($needles, '[webhook URL]', $text);
     }
 
     public function isValid(): bool
     {
-        $adapter = Adapters::get($this->service);
+        try {
+            $adapter = Adapters::get($this->service);
 
-        return isset($adapter) && $adapter::isValidURL($this->url);
+            return isset($adapter) && $adapter::isValidURL($this->url) && $this->hasValidTags();
+        } catch (Throwable $e) {
+            // Another extension's adapter mustn't stop the other webhooks, or what the user is doing.
+            resolve('log')->error("[fof/webhooks] webhook $this->id: ".$this->hideUrl($e->getMessage()));
+
+            return false;
+        }
     }
 
     public function group(): BelongsTo
@@ -115,14 +156,16 @@ class Webhook extends AbstractModel
 
     public function getTagIdAttribute(mixed $value): array
     {
-        if (is_numeric($value)) {
-            return [$value];
-        }
+        $tags = is_string($value) ? json_decode($value, true) : $value;
 
-        if (!$value) {
-            return [];
-        }
+        return is_array($tags) && array_is_list($tags) ? array_values(array_filter($tags, is_scalar(...))) : array_filter([$tags], is_numeric(...));
+    }
 
-        return json_decode($value, false, 512, JSON_THROW_ON_ERROR) ?? [];
+    /**
+     * Not being able to read which tags the webhook is for doesn't make it for all of them.
+     */
+    protected function hasValidTags(): bool
+    {
+        return $this->tag_id || in_array($this->getAttributes()['tag_id'] ?? null, [null, '', '[]', 'null'], true);
     }
 }

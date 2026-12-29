@@ -14,7 +14,11 @@ namespace FoF\Webhooks\Tests\integration;
 use Flarum\Discussion\Event\Started;
 use Flarum\Group\Group;
 use Flarum\Post\Event\Posted;
+use FoF\Webhooks\Extend\FoFWebhooksExtender;
 use FoF\Webhooks\Models\Webhook;
+use FoF\Webhooks\Tests\integration\Fixtures\RecordingAdapter;
+use FoF\Webhooks\Tests\integration\Fixtures\ThingAction;
+use FoF\Webhooks\Tests\integration\Fixtures\ThingHappened;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -78,6 +82,75 @@ class WebhookResourceTest extends WebhooksTestCase
         $this->assertSame([Started::class, Posted::class], Webhook::query()->findOrFail(1)->getEvents());
     }
 
+    #[Test]
+    public function events_can_be_set_when_creating(): void
+    {
+        $attributes = ['service' => 'slack', 'url' => 'https://webhooks.test/new'];
+
+        $this->assertSame([Posted::class], $this->webhookRequest('POST', '', $attributes + ['events' => [Posted::class]])['attributes']['events']);
+        $this->assertSame([], $this->webhookRequest('POST', '', $attributes)['attributes']['events']);
+    }
+
+    #[Test]
+    public function what_other_extensions_register_is_valid(): void
+    {
+        $this->extend((new FoFWebhooksExtender())->listener(ThingAction::class)->adapter(RecordingAdapter::class));
+
+        $created = $this->webhookRequest('POST', '', ['service' => 'recording', 'url' => 'https://webhooks.test/new', 'events' => [ThingHappened::class]]);
+
+        $this->assertSame('recording', $created['attributes']['service']);
+        $this->assertSame([ThingHappened::class], $created['attributes']['events']);
+    }
+
+    #[Test]
+    public function what_a_disabled_extension_registered_can_stay_but_not_be_added(): void
+    {
+        $this->webhook('hook', Group::GUEST_ID, ['service' => 'gone', 'events' => '["Gone\\\\Event"]']);
+
+        $updated = $this->webhookRequest('PATCH', '/1', ['service' => 'gone', 'events' => ['Gone\\Event', Posted::class]]);
+
+        $this->assertSame(['Gone\\Event', Posted::class], $updated['attributes']['events']);
+        $this->assertSame(422, $this->api('PATCH', '/fof-webhooks/1', 'fof-webhooks', ['events' => ['Other\\Event']]));
+    }
+
+    public static function blankAttributes(): array
+    {
+        return [
+            'null group'            => ['groupId', null, Group::GUEST_ID],
+            'blank group'           => ['groupId', '', Group::GUEST_ID],
+            'blank content length'  => ['maxPostContentLength', '', null],
+            'blank name'            => ['name', str_repeat(' ', 600), ''],
+            'blank extra text'      => ['extraText', str_repeat(' ', 600), ''],
+            'blank tags'            => ['tagId', '  ', []],
+            'blank events'          => ['events', '  ', []],
+            'padded and same tags'  => ['tagId', ['01', '1', 3], ['1', '3']],
+            'repeated events'       => ['events', [Posted::class, Posted::class], [Posted::class]],
+            'null name'             => ['name', null, ''],
+            'surrounding spaces'    => ['name', ' Bot ', 'Bot'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('blankAttributes')]
+    public function blank_values_are_normalised(string $name, mixed $value, mixed $expected): void
+    {
+        $this->webhook('hook', Group::ADMINISTRATOR_ID, ['name' => 'Old', 'max_post_content_length' => 5]);
+
+        $this->assertEquals($expected, $this->webhookRequest('PATCH', '/1', [$name => $value])['attributes'][$name]);
+        $this->assertEquals($expected, $this->webhookRequest('POST', '', ['service' => 'slack', 'url' => 'https://webhooks.test/new', $name => $value])['attributes'][$name]);
+    }
+
+    #[Test]
+    public function tags_are_not_looked_up_without_the_tags_extension(): void
+    {
+        $this->extensions = ['fof-webhooks'];
+        $this->databaseContent = array_intersect_key($this->databaseContent, ['webhooks' => true]);
+        $this->webhook('hook', Group::GUEST_ID, ['tag_id' => '["1"]']);
+
+        $this->assertSame(['1'], $this->webhookRequest('PATCH', '/1', ['tagId' => ['1']])['attributes']['tagId']);
+        $this->assertSame(422, $this->api('PATCH', '/fof-webhooks/1', 'fof-webhooks', ['tagId' => ['x']]));
+    }
+
     public static function invalidAttributes(): array
     {
         return [
@@ -89,6 +162,26 @@ class WebhookResourceTest extends WebhooksTestCase
             'boolean content length'    => [['maxPostContentLength' => true]],
             'too large content length'  => [['maxPostContentLength' => 2147483648]],
             'tags that are not a list'  => [['tagId' => ['a' => '1']]],
+            'a tag that is not a list'  => [['tagId' => '1']],
+            'tags that are not numbers' => [['tagId' => ['1', 'x']]],
+            'tags that are lists'       => [['tagId' => [['1']]]],
+            'blank tags'                => [['tagId' => ['']]],
+            'too large tags'            => [['tagId' => ['99999999999999999999']]],
+            'tags beyond an integer'    => [['tagId' => ['2147483648']]],
+            'unknown tags'              => [['tagId' => ['1', '404']]],
+            'events as a string'        => [['events' => 'x']],
+            'events as an event'        => [['events' => Posted::class]],
+            'events as an object'       => [['events' => ['a' => Posted::class]]],
+            'events as null'            => [['events' => null]],
+            'unknown events'            => [['events' => [Posted::class, 'nope']]],
+            'events that are lists'     => [['events' => [[Posted::class]]]],
+            'unknown service'           => [['service' => 'nope']],
+            'blank service'             => [['service' => ' ']],
+            'null service'              => [['service' => null]],
+            'blank url'                 => [['url' => ' ']],
+            'null url'                  => [['url' => null]],
+            'unknown group'             => [['groupId' => 3]],
+            'group that is a boolean'   => [['groupId' => true]],
         ];
     }
 

@@ -11,15 +11,26 @@
 
 namespace FoF\Webhooks\Api;
 
+use Closure;
 use Flarum\Api\Endpoint;
 use Flarum\Api\Resource\AbstractDatabaseResource;
 use Flarum\Api\Schema;
+use Flarum\Extension\ExtensionManager;
+use Flarum\Group\Group;
+use Flarum\Tags\Tag;
+use FoF\Webhooks\Adapters\Adapters;
+use FoF\Webhooks\Listener\TriggerListener;
 use FoF\Webhooks\Models\Webhook;
+use Illuminate\Validation\Rule;
 use Tobyz\JsonApiServer\Context;
 
 /** @extends AbstractDatabaseResource<Webhook> */
 class WebhookResource extends AbstractDatabaseResource
 {
+    public function __construct(protected ExtensionManager $extensions)
+    {
+    }
+
     public function model(): string
     {
         return Webhook::class;
@@ -33,23 +44,45 @@ class WebhookResource extends AbstractDatabaseResource
     public function fields(): array
     {
         return [
-            Schema\Str::make('service')->maxLength(255)->writable()->requiredOnCreate(),
-            Schema\Str::make('url')->rule('url')->maxLength(511)->writable()->requiredOnCreate(),
+            Schema\Str::make('service')
+                ->rule('filled')
+                ->maxLength(255)
+                // An extension that registered it may be disabled now.
+                ->rule(fn (Context $context) => Rule::in([...array_keys(Adapters::all()), $context->model?->service]))
+                ->writable()
+                ->requiredOnCreate(),
+            Schema\Str::make('url')->rule('filled')->rule('url:http,https')->maxLength(511)->writable()->requiredOnCreate(),
             Schema\Str::make('error'),
 
             Schema\Attribute::make('events')
-                ->get(fn (Webhook $model) => json_decode($model->events) ?: [])
-                ->set(fn (Webhook $model, $value) => $model->events = json_encode($value, JSON_THROW_ON_ERROR))
+                ->get(fn (Webhook $model) => $model->getEvents())
+                ->set(fn (Webhook $model, $value) => $model->events = json_encode(is_array($value) ? array_values(array_unique($value)) : [], JSON_THROW_ON_ERROR))
+                ->rule($this->knownEvents(...))
+                ->default([])
                 ->writable(),
 
-            Schema\Number::make('groupId')->rule('in:1,2')->nullable()->writable(),
-            Schema\Arr::make('tagId')->rule('list')->rule('exists:tags,id')->nullable()->writable(),
-            Schema\Str::make('extraText')->maxLength(256)->default('')->nullable()->writable(),
-            Schema\Str::make('name')->maxLength(128)->default('')->nullable()->writable(),
+            Schema\Number::make('groupId')
+                ->rule('in:1,2')
+                ->set(fn (Webhook $model, $value) => $model->group_id = (int) $value ?: Group::GUEST_ID)
+                ->nullable()
+                ->writable(),
+            Schema\Attribute::make('tagId')
+                ->rule($this->existingTags(...))
+                ->set(fn (Webhook $model, $value) => $model->tag_id = is_array($value) ? array_values(array_unique(array_map(fn ($id) => (string) (int) $id, $value))) : [])
+                ->nullable()
+                ->writable(),
+            Schema\Str::make('extraText')->maxLength(256)->set($this->trimmed('extra_text'))->default('')->nullable()->writable(),
+            Schema\Str::make('name')->maxLength(128)->set($this->trimmed('name'))->default('')->nullable()->writable(),
 
             Schema\Boolean::make('usePlainText')->default(false)->writable(),
             Schema\Boolean::make('includeTags')->default(false)->writable(),
-            Schema\Integer::make('maxPostContentLength')->rule('numeric')->min(0)->max(2147483647)->nullable()->writable(),
+            Schema\Integer::make('maxPostContentLength')
+                ->rule('numeric')
+                ->min(0)
+                ->max(2147483647)
+                ->set(fn (Webhook $model, $value) => $model->max_post_content_length = is_numeric($value) ? (int) $value : null)
+                ->nullable()
+                ->writable(),
 
             Schema\Boolean::make('isValid')
                 ->get(fn (Webhook $model) => $model->isValid()),
@@ -73,10 +106,49 @@ class WebhookResource extends AbstractDatabaseResource
         ];
     }
 
-    public function creating(object $model, Context $context): ?object
+    /**
+     * Rules aren't applied to blank strings, whatever their length.
+     */
+    protected function trimmed(string $column): Closure
     {
-        $model->events = '[]';
+        return fn (Webhook $model, ?string $value) => $model->$column = trim($value ?? '');
+    }
 
-        return $model;
+    protected function knownEvents(Context $context): Closure
+    {
+        // An extension that registered some may be disabled now.
+        $known = [...array_keys((array) TriggerListener::$listeners), ...($context->model?->getEvents() ?? [])];
+
+        return function (string $attribute, mixed $value, Closure $fail) use ($known): void {
+            if (!is_array($value) || !array_is_list($value) || array_filter($value, fn ($event) => !in_array($event, $known, true))) {
+                $fail('validation.in')->translate();
+            }
+        };
+    }
+
+    protected function existingTags(): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail): void {
+            if (!is_array($value) || !array_is_list($value) || !$this->tagsExist($value)) {
+                $fail('validation.exists')->translate();
+            }
+        };
+    }
+
+    /**
+     * @param mixed[] $ids
+     */
+    protected function tagsExist(array $ids): bool
+    {
+        foreach ($ids as $id) {
+            // PostgreSQL refuses to look up anything else.
+            if (!is_int($id) && !is_string($id) || !ctype_digit((string) $id) || (int) $id > 2147483647) {
+                return false;
+            }
+        }
+
+        return !$ids
+            || !$this->extensions->isEnabled('flarum-tags')
+            || Tag::query()->whereKey($ids)->count() === count(array_unique(array_map(intval(...), $ids)));
     }
 }

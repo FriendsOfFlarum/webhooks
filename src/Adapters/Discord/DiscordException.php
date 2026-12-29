@@ -12,41 +12,26 @@
 namespace FoF\Webhooks\Adapters\Discord;
 
 use Exception;
-use Illuminate\Support\Arr;
+use FoF\Webhooks\Adapters\ReadsAnswer;
 use Psr\Http\Message\ResponseInterface;
 
 class DiscordException extends Exception
 {
-    private int $http;
-    private string $url;
+    use ReadsAnswer;
 
-    /**
-     * Exception constructor.
-     *
-     * @param ResponseInterface $res
-     * @param string            $url
-     */
-    public function __construct(ResponseInterface $res, string $url)
+    private int $http;
+
+    public function __construct(ResponseInterface $res)
     {
         $this->http = $res->getStatusCode();
-        $this->url = $url;
 
-        $contents = $res->getBody()->getContents();
-        $body = json_decode($contents, false);
-        $message = Arr::get($body, 'message') ?: $res->getReasonPhrase();
+        [$contents, $message, $code] = $this->parse($res);
 
-        if (!Arr::get($body, 'message')) {
-            $message .= ": $contents";
-        }
-
-        parent::__construct(
-            $message,
-            Arr::get($body, 'code')
-        );
+        parent::__construct($message ?? $res->getReasonPhrase().": $contents", $code);
     }
 
     public function __toString(): string
     {
-        return "HTTP $this->http – $this->code $this->message ($this->url)";
+        return "HTTP $this->http – $this->code $this->message";
     }
 }

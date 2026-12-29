@@ -32,11 +32,10 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
      * @param Response $response
      *
      * @throws \GuzzleHttp\Exception\GuzzleException
-     * @throws SlackException
      */
     public function send(string $url, Response $response): void
     {
-        $res = $this->request($url, [
+        $this->request($url, [
             'username'    => $this->getTitle($response),
             'avatar_url'  => $this->getAvatarUrl(),
             'text'        => $response->getExtraText(),
@@ -44,10 +43,6 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
                 $this->toArray($response),
             ],
         ]);
-
-        if ($res->getStatusCode() === 302) {
-            throw new SlackException($res, $url);
-        }
     }
 
     /**

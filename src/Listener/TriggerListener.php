@@ -11,13 +11,14 @@
 
 namespace FoF\Webhooks\Listener;
 
-use Flarum\Settings\SettingsRepositoryInterface;
+use Flarum\Foundation\Event\ApplicationBooted;
+use Flarum\Post\Event\Posted;
 use FoF\Webhooks\Actions;
 use FoF\Webhooks\Audience;
-use FoF\Webhooks\Jobs\HandleEvent;
+use FoF\Webhooks\Deliveries;
+use FoF\Webhooks\Snapshots\EventSnapshot;
 use Illuminate\Contracts\Events\Dispatcher;
-use Illuminate\Contracts\Queue\Queue;
-use Illuminate\Support\Arr;
+use Throwable;
 
 class TriggerListener
 {
@@ -28,7 +29,7 @@ class TriggerListener
 
     protected static ?bool $isDebugging = null;
 
-    public function __construct(protected SettingsRepositoryInterface $settings, protected Queue $queue, protected Audience $audience)
+    public function __construct(protected Deliveries $deliveries, protected Audience $audience)
     {
         if (self::$listeners === null) {
             self::setupDefaultListeners();
@@ -36,28 +37,46 @@ class TriggerListener
     }
 
     /**
-     * Subscribes to the Flarum events.
+     * Subscribes to the Flarum events, once every extension has: their listeners may still change the subject.
      *
      * @param Dispatcher $events
      */
     public function subscribe(Dispatcher $events): void
     {
-        $events->listen('*', [$this, 'run']);
+        $events->listen(ApplicationBooted::class, fn () => $events->listen(array_keys(self::$listeners), [$this, 'run']));
     }
 
-    public function run(string $name, array $data): void
+    public function run(object $event): void
     {
-        $event = Arr::get($data, 0);
+        $name = $event::class;
 
-        if (!isset($event) || !array_key_exists($name, self::$listeners)) {
-            return;
+        try {
+            $webhooks = $this->deliveries->subscribers($name);
+
+            if ($webhooks->isEmpty()) {
+                return;
+            }
+
+            $answers = $this->audience->export($event);
+
+            // Actions of other extensions decide for themselves which webhooks an event is for.
+            if ($answers && str_starts_with(self::$listeners[$name], 'FoF\\Webhooks\\Actions\\')) {
+                // The first post of a discussion is announced with it.
+                $webhooks = $event instanceof Posted && $event->post->number === 1
+                    ? $webhooks->take(0)
+                    : $this->audience->filter($webhooks, $event, $answers);
+            }
+
+            if ($webhooks->isEmpty()) {
+                return;
+            }
+
+            self::debug("$name: queuing for {$webhooks->count()} webhooks");
+
+            $this->deliveries->queue($name, new EventSnapshot($event), $webhooks, $answers);
+        } catch (Throwable $e) {
+            $this->deliveries->logFailure($name, $e);
         }
-
-        self::debug("$name: queuing");
-
-        $this->queue->push(
-            new HandleEvent($name, $event, $this->audience->export($event))
-        );
     }
 
     public static function setupDefaultListeners(): void

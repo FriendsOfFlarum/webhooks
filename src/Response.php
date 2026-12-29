@@ -32,6 +32,9 @@ class Response
 
     public ?User $author = null;
 
+    /** Identifies the delivery to the webhook. Retries have the same one. */
+    public ?string $deliveryId = null;
+
     public object $event;
 
     protected ?Webhook $webhook = null;
