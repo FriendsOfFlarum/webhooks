@@ -123,8 +123,8 @@ class Payload
                 'post'       => $this->post($webhook, $subject, $subject->discussion, $event instanceof PostEvent\Deleted),
             ],
             $event instanceof DiscussionEvent\Started => [
-                'discussion' => $discussion = $this->discussion($webhook, $event, $subject),
-                'post'       => $this->openingPost($webhook, $subject, $discussion['first_post_id']),
+                'discussion' => $this->discussion($webhook, $event, $subject),
+                'post'       => ($post = $this->audience->openingPost($webhook, $subject)) ? $this->post($webhook, $post, $subject) : null,
             ],
             $subject instanceof Discussion => ['discussion' => $this->discussion($webhook, $event, $subject)],
             $subject instanceof User       => ['user' => $this->user($response, $subject)],
@@ -165,17 +165,6 @@ class Payload
     }
 
     /**
-     * @return array<string, mixed>|null
-     */
-    protected function openingPost(Webhook $webhook, Discussion $discussion, ?int $firstPostId): ?array
-    {
-        // Null if the webhook's audience can't see it.
-        $post = $firstPostId ? $discussion->firstPost : null;
-
-        return $post && PostHelper::isOpening($post->setRelation('discussion', $discussion)) ? $this->post($webhook, $post, $discussion) : null;
-    }
-
-    /**
      * @return array<string, mixed>
      */
     protected function post(Webhook $webhook, Post $post, Discussion $discussion, bool $deleted = false): array
@@ -187,7 +176,7 @@ class Payload
             'number'         => $post->number,
             'type'           => $post->type,
             'url'            => $slug === null ? null : $this->discussionUrl($slug, $post->number),
-            'is_first'       => $discussion->first_post_id === null ? $post->number === 1 : $post->id === $discussion->first_post_id,
+            'is_first'       => $discussion->first_post_id === null ? PostHelper::isOpening($post) : $post->id === $discussion->first_post_id,
             // Guests can no longer read a deleted post.
             'content'        => $deleted && $webhook->asGuest() ? null : PostHelper::getContent($post, $webhook),
             'content_format' => $webhook->use_plain_text ? 'plain' : 'raw',

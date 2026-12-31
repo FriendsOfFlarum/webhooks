@@ -16,11 +16,13 @@ use Flarum\Discussion\Event\Deleted as DiscussionDeleted;
 use Flarum\Discussion\Event\Renamed;
 use Flarum\Extend;
 use Flarum\Group\Event\Created;
+use Flarum\Group\Event\Deleted as GroupDeleted;
 use Flarum\Group\Group;
 use Flarum\Group\Permission;
 use Flarum\Post\CommentPost;
 use Flarum\Post\Event\Deleted as PostDeleted;
 use Flarum\Post\Post;
+use Flarum\User\Event\Deleted as UserDeleted;
 use Flarum\User\Guest;
 use Flarum\User\User;
 use FoF\Webhooks\Audience;
@@ -452,5 +454,80 @@ class AudienceTest extends WebhooksTestCase
         $this->assertSame('Guest of post 2 in 1', $text('guest-plain'));
         $this->assertSame('Admin of post 2 in 1', $text('admin'));
         $this->assertSame('Admin of post 2 in 1', $text('admin-plain'));
+    }
+
+    /**
+     * @return array<string, array{?string, string[]}> The method that changes something before the jobs run, and what guests' webhooks are still told
+     */
+    public static function changedAccess(): array
+    {
+        $user = 'Deleted user `normal`';
+        $group = 'Deleted `Opens` group';
+        $untagged = 'Deleted discussion `Restricted topic`';
+        $tagged = ['Deleted post in `Public topic`', 'Deleted post in `Headless public topic`', 'Deleted discussion `Headless public topic`'];
+
+        return [
+            'nothing'                       => [null, [$user, $group, ...$tagged, $untagged]],
+            'the tag is deleted'            => ['deletePublicTag', [$user, $group, ...$tagged, $untagged]],
+            'the tag is restricted'         => ['restrictPublicTag', [$user, $group, $untagged]],
+            // Being able to see one tag lets guests in, but not see what has none.
+            'only a restricted tag is open' => ['openOnlyRestrictedTag', [$user, $group]],
+            // As in core, seeing groups doesn't take access to the forum.
+            'the forum is closed'           => ['closeForumToGuests', [$group]],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('changedAccess')]
+    public function access_is_checked_again_before_a_deletion_is_announced(?string $change, array $guest): void
+    {
+        $this->app();
+        $audience = $this->app()->getContainer()->make(Audience::class);
+        $this->database()->table('discussion_tag')->where('discussion_id', 2)->delete();
+        $jobs = [];
+
+        foreach ([
+            [UserDeleted::class, User::query()->findOrFail(2)],
+            [GroupDeleted::class, Group::query()->findOrFail(10)],
+            [PostDeleted::class, Post::query()->findOrFail(12)],
+            [PostDeleted::class, Post::query()->findOrFail(62)],
+            [DiscussionDeleted::class, Discussion::query()->findOrFail(6)],
+            [DiscussionDeleted::class, Discussion::query()->findOrFail(2)],
+        ] as [$class, $subject]) {
+            $subject->delete();
+            $event = new $class($subject);
+            $webhooks = Webhook::query()->get();
+            $answers = $audience->export($event, $webhooks);
+
+            foreach ($webhooks as $webhook) {
+                $jobs[] = serialize(new HandleEvent($class, $event, $answers, $webhook->id));
+            }
+        }
+
+        if ($change) {
+            $this->$change();
+        }
+
+        foreach ($jobs as $job) {
+            unserialize($job)->handle();
+        }
+
+        $this->assertSent($guest, self::changedAccess()['nothing'][1]);
+    }
+
+    protected function deletePublicTag(): void
+    {
+        $this->database()->table('tags')->where('id', self::PUBLIC_TAG)->delete();
+    }
+
+    protected function restrictPublicTag(): void
+    {
+        $this->database()->table('tags')->where('id', self::PUBLIC_TAG)->update(['is_restricted' => true]);
+    }
+
+    protected function openOnlyRestrictedTag(): void
+    {
+        $this->closeForumToGuests();
+        $this->database()->table('group_permission')->insert(['group_id' => Group::GUEST_ID, 'permission' => 'tag'.self::RESTRICTED_TAG.'.viewForum']);
     }
 }
