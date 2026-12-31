@@ -511,7 +511,7 @@ class MessageTest extends DeliveryTestCase
         $this->database()->table('tags')->where('id', self::OTHER_TAG)->delete();
         $this->work();
 
-        $this->assertSame([null], $this->fields('guest'));
+        $this->assertSame([], $this->fields('guest'));
         $this->assertSame(['Public tag'], $this->fields('admin'));
     }
 
@@ -780,5 +780,39 @@ class MessageTest extends DeliveryTestCase
         $this->assertCount(0, $this->requests);
         $data = json_decode((string) $this->apiResponse('GET', '/fof-webhooks')->getBody(), true)['data'];
         $this->assertFalse($data[0]['attributes']['isValid']);
+    }
+
+    public static function discussionEvents(): array
+    {
+        return [
+            'started, first post replaced'  => [DiscussionEvent\Started::class, false, null],
+            'hidden, first post replaced'   => [DiscussionEvent\Hidden::class, false, 'Content of post 2 in 1'],
+            'restored, first post replaced' => [DiscussionEvent\Restored::class, false, 'Content of post 2 in 1'],
+            'started, first post moved'     => [DiscussionEvent\Started::class, true, null],
+            'hidden, first post moved'      => [DiscussionEvent\Hidden::class, true, null],
+            'restored, first post moved'    => [DiscussionEvent\Restored::class, true, null],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('discussionEvents')]
+    public function messages_about_a_discussion_only_quote_its_own_first_post(string $class, bool $moved, ?string $text): void
+    {
+        $this->useDatabaseQueue();
+        $this->webhook('admin', Group::ADMINISTRATOR_ID);
+        $this->app();
+        $this->dispatch(new $class(Discussion::query()->findOrFail(1), User::query()->findOrFail(2)));
+
+        if ($moved) {
+            $this->database()->table('posts')->where('id', 11)->update(['discussion_id' => 2, 'number' => 9]);
+            $this->database()->table('discussions')->where('id', 1)->delete();
+        } else {
+            $this->database()->table('discussions')->where('id', 1)->update(['first_post_id' => 12]);
+            $this->database()->table('posts')->where('id', 11)->delete();
+        }
+        $this->work();
+
+        $this->assertStringContainsString('`Public topic`', $this->attachment('admin')['title']);
+        $this->assertSame($text, $this->attachment('admin')['text']);
     }
 }

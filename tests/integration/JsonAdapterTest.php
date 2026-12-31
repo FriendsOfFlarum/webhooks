@@ -743,4 +743,31 @@ class JsonAdapterTest extends DeliveryTestCase
         $this->assertSame([], $this->requests);
         $this->assertFalse(Webhook::query()->findOrFail(1)->isValid());
     }
+
+    /**
+     * @return array<string, array{int, ?int, ?int, bool}> The post, its number, the discussion's first post, and whether that's the post
+     */
+    public static function firstPosts(): array
+    {
+        return [
+            'the first post'                               => [11, 1, 11, true],
+            'a reply'                                      => [12, 2, 11, false],
+            'a reply that became the first post'           => [12, 2, 12, true],
+            'imported, the first post'                     => [11, 1, null, true],
+            'imported without numbers, the first new post' => [12, 1, null, false],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('firstPosts')]
+    public function posts_say_whether_they_are_the_first(int $id, ?int $number, ?int $firstPostId, bool $isFirst): void
+    {
+        $this->json('hook', Group::ADMINISTRATOR_ID);
+        $this->app();
+        $this->importPosts($id, $number, $firstPostId);
+
+        $this->dispatch(new PostEvent\Revised(Post::query()->findOrFail($id), User::query()->findOrFail(1), 'Old'));
+
+        $this->assertSame($isFirst, $this->sent('hook')['post']['is_first']);
+    }
 }

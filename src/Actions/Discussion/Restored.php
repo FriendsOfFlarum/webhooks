@@ -11,6 +11,7 @@
 
 namespace FoF\Webhooks\Actions\Discussion;
 
+use FoF\Webhooks\Audience;
 use FoF\Webhooks\Helpers\Post;
 use FoF\Webhooks\Models\Webhook;
 use FoF\Webhooks\Response;
@@ -28,7 +29,7 @@ class Restored extends Action
             ->setURL('discussion', [
                 'id' => $event->discussion->id,
             ])
-            ->setDescription(Post::getContent($event->discussion->firstPost, $webhook))
+            ->setDescription(Post::getContent(resolve(Audience::class)->firstPost($webhook, $event->discussion), $webhook))
             ->setAuthor($this->actor($webhook, $event));
     }
 }

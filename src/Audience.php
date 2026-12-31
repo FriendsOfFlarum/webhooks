@@ -23,6 +23,7 @@ use Flarum\Tags\Tag;
 use Flarum\User\Event\Deleted as UserDeleted;
 use Flarum\User\Guest;
 use Flarum\User\User;
+use FoF\Webhooks\Helpers\Post as PostHelper;
 use FoF\Webhooks\Models\Webhook;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -218,15 +219,33 @@ class Audience
     }
 
     /**
-     * The ID of the first post, unless it was deleted or the webhook's audience can't see it.
+     * The current first post, unless it was deleted or moved elsewhere, or the webhook's audience can't see it. It can be
+     * a reply, if the opening post was erased.
      */
+    public function firstPost(Webhook $webhook, Discussion $discussion): ?Post
+    {
+        $id = $this->firstPostId($webhook, $discussion);
+
+        return $id ? $discussion->posts()->find($id)?->setRelation('discussion', $discussion) : null;
+    }
+
     public function firstPostId(Webhook $webhook, Discussion $discussion): ?int
     {
         if (!$discussion->first_post_id) {
             return null;
         }
 
-        return $discussion->firstPost()->where('discussion_id', $discussion->id)->whereVisibleTo($this->viewer($webhook->asGuest()))->value('id');
+        return $discussion->posts()->whereKey($discussion->first_post_id)->whereVisibleTo($this->viewer($webhook->asGuest()))->value('id');
+    }
+
+    /**
+     * The first post, if it's the one the discussion was started with.
+     */
+    public function openingPost(Webhook $webhook, Discussion $discussion): ?Post
+    {
+        $post = $this->firstPost($webhook, $discussion);
+
+        return $post && PostHelper::isOpening($post) ? $post : null;
     }
 
     /**
@@ -283,18 +302,18 @@ class Audience
             return;
         }
 
-        $audiences = $this->audiencesOfDeletion($subject);
-
-        if (!$audiences) {
-            $this->unannounced[$subject] = true;
-
-            return;
-        }
-
         try {
+            $audiences = $this->audiencesOfDeletion($subject);
+
+            if (!$audiences) {
+                $this->unannounced[$subject] = true;
+
+                return;
+            }
+
             $this->answers[$subject] = $this->ask($subject, $audiences);
         } catch (Throwable $e) {
-            // What another extension adds to the query mustn't stop the deletion.
+            // Neither the webhooks nor what another extension adds to the query may stop the deletion.
             $this->log->error("[fof/webhooks] Can't tell who could see what is deleted, so no webhook is told: $e");
             $this->answers[$subject] = ['guests' => false, 'admins' => false, 'tags' => []];
         }
@@ -364,7 +383,7 @@ class Audience
 
         $this->answers[$subject] = $this->answer(
             $webhook,
-            ($answers[$this->key($webhook)] ?? $this->isKnownNotToBePrivate($subject)) && $this->isStillVisibleTo($this->viewer($webhook->asGuest()), $subject),
+            ($answers[$this->key($webhook)] ?? $this->isKnownNotToBePrivate($subject)) && $this->isStillVisibleTo($this->viewer($webhook->asGuest()), $subject, $answers['tags']),
             $this->remainingTagIds($subject, $answers['tags'])
         );
     }
@@ -390,7 +409,10 @@ class Audience
         return $webhook->asGuest() ? 'guests' : 'admins';
     }
 
-    protected function isStillVisibleTo(User $viewer, Discussion|Post|User|Group $subject): bool
+    /**
+     * @param int[] $tagIds The tags at the time of the event
+     */
+    protected function isStillVisibleTo(User $viewer, Discussion|Post|User|Group $subject, array $tagIds): bool
     {
         if ($subject->exists) {
             if ($this->isVisibleTo($viewer, $subject)) {
@@ -406,7 +428,37 @@ class Audience
         // The discussion of a deleted post is named too. It may be gone as well: core deletes it along with its last post.
         $discussion = $subject instanceof Post ? $subject->discussion()->withoutGlobalScopes()->first() : null;
 
-        return !$discussion || $discussion->newQuery()->whereVisibleTo($viewer)->whereKey($discussion->getKey())->exists();
+        return $discussion
+            ? $discussion->newQuery()->whereVisibleTo($viewer)->whereKey($discussion->getKey())->exists()
+            : $this->canStillSeeWhereItWas($viewer, $subject, $tagIds);
+    }
+
+    /**
+     * Of what was deleted, only the access to the forum and to the tags it had can still be asked. As in core, that
+     * doesn't matter for groups.
+     *
+     * @param int[] $tagIds
+     */
+    protected function canStillSeeWhereItWas(User $viewer, Discussion|Post|User|Group $subject, array $tagIds): bool
+    {
+        if ($subject instanceof Group) {
+            return true;
+        }
+
+        if ($viewer->cannot('viewForum')) {
+            return false;
+        }
+
+        if ($subject instanceof User || !$this->extensions->isEnabled('flarum-tags')) {
+            return true;
+        }
+
+        $existing = Tag::query()->whereKey($tagIds)->pluck('id')->all();
+
+        // Someone who is only let in by a restricted tag can't see discussions without tags.
+        return $existing
+            ? Tag::query()->whereKey($existing)->whereHasPermission($viewer, 'viewForum')->count() === count($existing)
+            : $viewer->hasPermission('viewForum');
     }
 
     /**

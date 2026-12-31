@@ -168,7 +168,7 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
     {
         $author = $response->author;
 
-        if (!$author) {
+        if (!$author || $author->isGuest()) {
             return null;
         }
 

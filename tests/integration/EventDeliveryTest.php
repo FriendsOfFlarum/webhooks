@@ -20,6 +20,7 @@ use Flarum\Post\CommentPost;
 use Flarum\Post\Event as PostEvent;
 use Flarum\Post\Post;
 use Flarum\User\Event as UserEvent;
+use Flarum\User\Guest;
 use Flarum\User\User;
 use FoF\Webhooks\Jobs\HandleEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -119,6 +120,26 @@ class EventDeliveryTest extends WebhooksTestCase
         }
     }
 
+    #[Test]
+    #[DataProvider('services')]
+    public function a_guest_is_not_named_as_the_author(string $service, string $url): void
+    {
+        $this->webhook('any', Group::ADMINISTRATOR_ID, compact('service', 'url'));
+        $this->app();
+
+        foreach ([null, new Guest()] as $actor) {
+            $event = new DiscussionEvent\Started(Discussion::query()->findOrFail(1), $actor);
+            (new HandleEvent($event::class, $event))->handle();
+        }
+
+        $this->assertNull($this->database()->table('webhooks')->value('error'));
+        [$withoutActor, $byGuest] = array_map(
+            fn (array $transaction) => array_diff_key(json_decode((string) $transaction['request']->getBody(), true), ['delivery' => 1]),
+            $this->requests
+        );
+        $this->assertSame($withoutActor, $byGuest);
+    }
+
     /**
      * @return array<string, array{int, array<string, mixed>, bool, string[]}> The discussion, a change to all its posts, whether to delete the opening post, and the messages
      */
@@ -171,9 +192,7 @@ class EventDeliveryTest extends WebhooksTestCase
     {
         $this->webhook('guest', Group::GUEST_ID);
         $this->app();
-        $this->database()->table('posts')->where('discussion_id', 1)->update(['number' => null]);
-        $this->database()->table('posts')->where('id', $id)->update(['number' => $number]);
-        $this->database()->table('discussions')->where('id', 1)->update(['first_post_id' => $firstPostId]);
+        $this->importPosts($id, $number, $firstPostId);
 
         $this->dispatch(new PostWasApproved(Post::query()->findOrFail($id), User::query()->findOrFail(1)));
 

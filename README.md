@@ -14,6 +14,8 @@ composer require fof/webhooks
 
 ### Updating
 
+On a forum with a [queue](#use-a-queue), let it empty before updating: deliveries that version 2.0 queued for webhooks that only get what guests can see are dropped after the update.
+
 ```sh
 composer update fof/webhooks
 php flarum migrate
@@ -93,6 +95,7 @@ Each event is delivered to each webhook on its own, so one that fails doesn't ho
   ```
 - Any answer other than a 2xx status, redirects included, is a failure. The last error is shown with the webhook in the admin panel, and written to the log, without the webhook's URL.
 - When it can't connect, times out, or gets a 5xx or 429 status, it tries again after 30 seconds, 2 minutes, 10 minutes and 30 minutes, or later if the answer has a `Retry-After` header (an hour at most). Then it gives up, and the delivery is listed with the forum's failed jobs. Other errors aren't retried.
+- A failed job keeps what was queued, which can include the name of someone whose account was erased since. `php flarum queue:failed` lists the failed jobs, `php flarum queue:forget <id>` deletes one, and `php flarum queue:flush` deletes them all, also those of other extensions.
 
 #### Use a queue
 

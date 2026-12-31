@@ -251,6 +251,16 @@ abstract class WebhooksTestCase extends TestCase
         return $this->send($this->request($method, "/api$path", $options));
     }
 
+    /**
+     * Makes discussion 1 an imported one, of whose posts only the given one has a number.
+     */
+    protected function importPosts(int $id, ?int $number, ?int $firstPostId): void
+    {
+        $this->database()->table('posts')->where('discussion_id', 1)->update(['number' => null]);
+        $this->database()->table('posts')->where('id', $id)->update(['number' => $number]);
+        $this->database()->table('discussions')->where('id', 1)->update(['first_post_id' => $firstPostId]);
+    }
+
     protected function dispatch(object $event): void
     {
         $this->app()->getContainer()->make('events')->dispatch($event);

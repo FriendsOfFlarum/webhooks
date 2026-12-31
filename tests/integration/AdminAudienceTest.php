@@ -191,6 +191,24 @@ class AdminAudienceTest extends DeliveryTestCase
     }
 
     #[Test]
+    public function a_failed_lookup_of_the_webhooks_does_not_stop_a_deletion(): void
+    {
+        $this->app();
+        $this->captureLog();
+        Webhook::retrieved(fn () => throw new RuntimeException('Unreadable webhook'));
+
+        try {
+            $this->deleteWithEvents(Post::query()->findOrFail(12));
+        } finally {
+            Webhook::flushEventListeners();
+        }
+
+        $this->assertFalse($this->database()->table('posts')->where('id', 12)->exists());
+        $this->assertStringContainsString('Unreadable webhook', $this->logged());
+        $this->assertSame([], $this->requests);
+    }
+
+    #[Test]
     public function what_awaits_approval_is_for_admins(): void
     {
         $this->useDatabaseQueue();
