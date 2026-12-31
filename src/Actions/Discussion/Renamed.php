@@ -11,6 +11,7 @@
 
 namespace FoF\Webhooks\Actions\Discussion;
 
+use FoF\Webhooks\Audience;
 use FoF\Webhooks\Models\Webhook;
 use FoF\Webhooks\Response;
 
@@ -23,11 +24,15 @@ class Renamed extends Action
 
     public function handle(Webhook $webhook, $event): ?Response
     {
-        return $this->message($event, 'renamed.title', $event->oldTitle)
+        $title = $event->discussion->title;
+        $response = resolve(Audience::class)->canSeeOldTitle($webhook, $event->discussion, $event->oldTitle)
+            ? $this->message($event, 'renamed.title', $event->oldTitle)->setDescription($this->translate('discussion.renamed.description', $title))
+            : $this->message($event, 'renamed.title_without_old', $title);
+
+        return $response
             ->setURL('discussion', [
                 'id' => $event->discussion->id,
             ])
-            ->setDescription($this->translate('discussion.renamed.description', $event->discussion->title))
             ->setAuthor($event->actor);
     }
 }

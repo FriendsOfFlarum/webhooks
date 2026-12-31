@@ -22,13 +22,18 @@ class Renamed extends Action
 
     public function handle($webhook, $event): Response
     {
-        return Response::build($event)
-            ->setTitle(
-                $this->translate('user.renamed.title', $event->oldUsername)
-            )
+        $response = Response::build($event)
             ->setUserURL($event->user)
-            ->setDescription($this->translate('user.renamed.description', $event->user->username))
             ->setAuthor($this->actor($webhook, $event))
             ->setColor('4b7bec');
+
+        // The forum doesn't show old usernames.
+        if ($webhook->asGuest()) {
+            return $response->setTitle($this->translate('user.renamed.title_without_old', $event->user->username));
+        }
+
+        return $response
+            ->setTitle($this->translate('user.renamed.title', $event->oldUsername))
+            ->setDescription($this->translate('user.renamed.description', $event->user->username));
     }
 }

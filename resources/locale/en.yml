@@ -4,6 +4,7 @@ fof-webhooks:
       started: "Started discussion `{1}`"
       renamed:
         title: "Renamed discussion `{1}`"
+        title_without_old: "Renamed a discussion to `{1}`"
         description: "New title: {1}"
       hidden: "Hid discussion `{1}`"
       restored: "Restored discussion `{1}`"
@@ -26,6 +27,7 @@ fof-webhooks:
       registered: New user registered
       renamed:
         title: "Changed username of `{1}`"
+        title_without_old: "Renamed a user to `{1}`"
         description: "New username: {1}"
       deleted: "Deleted user `{1}`"
 

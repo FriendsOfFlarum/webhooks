@@ -13,6 +13,7 @@ namespace FoF\Webhooks\Tests\integration;
 
 use Flarum\Discussion\Discussion;
 use Flarum\Discussion\Event\Deleted as DiscussionDeleted;
+use Flarum\Discussion\Event\Renamed;
 use Flarum\Extend;
 use Flarum\Group\Event\Created;
 use Flarum\Group\Group;
@@ -64,6 +65,25 @@ class AudienceTest extends WebhooksTestCase
 
         $sent = ["Renamed discussion `$title`"];
         $this->assertSent($guest ? $sent : [], $sent);
+    }
+
+    #[Test]
+    public function a_renamed_discussion_has_its_old_title_if_the_forum_shows_it(): void
+    {
+        $this->app();
+        $audience = $this->app()->getContainer()->make(Audience::class);
+        $event = new Renamed(Discussion::query()->findOrFail(1), 'Old');
+        $job = new HandleEvent(Renamed::class, $event, $audience->export($event));
+
+        unserialize(serialize($job))->handle();
+        $this->database()->table('posts')->where('type', 'discussionRenamed')->update(['is_private' => 1]);
+        unserialize(serialize($job))->handle();
+
+        $this->assertSent(
+            ['Renamed discussion `Old`', 'Renamed a discussion to `Public topic`'],
+            ['Renamed discussion `Old`', 'Renamed discussion `Old`']
+        );
+        $this->assertSame(['New title: Public topic', null], array_map(fn (array $payload) => $payload['attachments'][0]['text'], $this->payloads('guest')));
     }
 
     #[Test]
@@ -399,8 +419,10 @@ class AudienceTest extends WebhooksTestCase
         $this->api('PATCH', '/users/2', 'users', ['username' => 'renamed']);
         $this->api('DELETE', '/users/2');
 
-        $sent = ['New user registered', 'Changed username of `normal`', 'Deleted user `renamed`'];
-        $this->assertSent($guestsCanView ? $sent : [], $sent);
+        $this->assertSent(
+            $guestsCanView ? ['New user registered', 'Renamed a user to `renamed`', 'Deleted user `renamed`'] : [],
+            ['New user registered', 'Changed username of `normal`', 'Deleted user `renamed`']
+        );
     }
 
     #[Test]

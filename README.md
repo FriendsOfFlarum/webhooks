@@ -27,6 +27,8 @@ composer update fof/webhooks
 - Turn on the events to send a message for (e.g., Discussions: Started, Posts: Posted, Users: Registered).
 - Optionally, choose what to include and how messages look, then click **Add webhook**.
 
+Messages to Discord, Slack and Microsoft Teams can include usernames, display names, avatars and the text of posts, also with `flarum/gdpr`, so the service you choose receives personal data.
+
 #### Getting Webhook URLs
 
 #### Discord
