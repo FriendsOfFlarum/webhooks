@@ -252,7 +252,7 @@ abstract class WebhooksTestCase extends TestCase
     }
 
     /**
-     * Makes discussion 1 an imported one, of whose posts only the given one has a number.
+     * Makes discussion 1 an imported one, whose other posts have no number.
      */
     protected function importPosts(int $id, ?int $number, ?int $firstPostId): void
     {

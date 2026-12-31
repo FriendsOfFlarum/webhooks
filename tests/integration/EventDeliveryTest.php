@@ -133,6 +133,7 @@ class EventDeliveryTest extends WebhooksTestCase
         }
 
         $this->assertNull($this->database()->table('webhooks')->value('error'));
+        $this->assertCount(2, $this->requests);
         [$withoutActor, $byGuest] = array_map(
             fn (array $transaction) => array_diff_key(json_decode((string) $transaction['request']->getBody(), true), ['delivery' => 1]),
             $this->requests

@@ -27,6 +27,7 @@ use FoF\Webhooks\Helpers\Post as PostHelper;
 use FoF\Webhooks\Models\Webhook;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Arr;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -224,18 +225,20 @@ class Audience
      */
     public function firstPost(Webhook $webhook, Discussion $discussion): ?Post
     {
-        $id = $this->firstPostId($webhook, $discussion);
-
-        return $id ? $discussion->posts()->find($id)?->setRelation('discussion', $discussion) : null;
+        return $this->visibleFirstPost($webhook, $discussion)->first()?->setRelation('discussion', $discussion);
     }
 
     public function firstPostId(Webhook $webhook, Discussion $discussion): ?int
     {
-        if (!$discussion->first_post_id) {
-            return null;
-        }
+        return $this->visibleFirstPost($webhook, $discussion)->value('id');
+    }
 
-        return $discussion->posts()->whereKey($discussion->first_post_id)->whereVisibleTo($this->viewer($webhook->asGuest()))->value('id');
+    /**
+     * @return HasMany<Post, Discussion>
+     */
+    protected function visibleFirstPost(Webhook $webhook, Discussion $discussion): HasMany
+    {
+        return $discussion->posts()->whereKey($discussion->first_post_id)->whereVisibleTo($this->viewer($webhook->asGuest()));
     }
 
     /**
