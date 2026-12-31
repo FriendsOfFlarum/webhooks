@@ -16,6 +16,7 @@ use Flarum\Discussion\Event\Deleted as DiscussionDeleted;
 use Flarum\Extension\ExtensionManager;
 use Flarum\Group\Event\Deleted as GroupDeleted;
 use Flarum\Group\Group;
+use Flarum\Post\DiscussionRenamedPost;
 use Flarum\Post\Event\Deleted as PostDeleted;
 use Flarum\Post\Post;
 use Flarum\Tags\Tag;
@@ -50,15 +51,15 @@ class Audience
     protected WeakMap $unannounced;
 
     /**
-     * @var WeakMap<Model, array<string, array<int, string>>> The names of the subject's tags by ID, for "guests" and "admins".
+     * @var WeakMap<Model, array<string, array<int, array{name: string, slug: string}>>> The subject's tags by ID, for "guests" and "admins".
      */
-    protected WeakMap $tagNames;
+    protected WeakMap $tags;
 
     public function __construct(protected ExtensionManager $extensions)
     {
         $this->answers = new WeakMap();
         $this->unannounced = new WeakMap();
-        $this->tagNames = new WeakMap();
+        $this->tags = new WeakMap();
     }
 
     public function includes(Webhook $webhook, Discussion|Post|User|Group $subject): bool
@@ -102,19 +103,43 @@ class Audience
      */
     public function tagNames(Webhook $webhook, object $event): array
     {
+        if (!$webhook->tag_id) {
+            return [];
+        }
+
+        $tags = $this->tags($webhook, $event);
+
+        return array_column(Arr::only($tags, array_intersect(array_keys($tags), $webhook->tag_id)), 'name');
+    }
+
+    /**
+     * All the tags the subject of the event has, or had when it was deleted, that the webhook's audience can see.
+     *
+     * @return string[]
+     */
+    public function tagSlugs(Webhook $webhook, object $event): array
+    {
+        return array_column($this->tags($webhook, $event), 'slug');
+    }
+
+    /**
+     * @return array<int, array{name: string, slug: string}>
+     */
+    protected function tags(Webhook $webhook, object $event): array
+    {
         $subject = $this->subject($event);
 
-        if (!$subject || !$webhook->tag_id) {
+        if (!$subject) {
             return [];
         }
 
         $audience = $webhook->asGuest() ? 'guests' : 'admins';
-        $names = $this->tagNames[$subject] ?? [];
-        $names[$audience] ??= $this->findTagNames($this->answers[$subject]['tags'] ?? $this->tagIds($subject), $webhook->asGuest());
+        $tags = $this->tags[$subject] ?? [];
+        $tags[$audience] ??= $this->findTags($this->answers[$subject]['tags'] ?? $this->tagIds($subject), $webhook->asGuest());
         // On the sync queue, jobs for several webhooks share the event.
-        $this->tagNames[$subject] = $names;
+        $this->tags[$subject] = $tags;
 
-        return array_values(Arr::only($names[$audience], array_intersect(array_keys($names[$audience]), $webhook->tag_id)));
+        return $tags[$audience];
     }
 
     /**
@@ -124,6 +149,16 @@ class Audience
      */
     public function findTagNames(array $ids, bool $forGuests): array
     {
+        return array_map(fn (array $tag) => $tag['name'], $this->findTags($ids, $forGuests));
+    }
+
+    /**
+     * @param int[] $ids
+     *
+     * @return array<int, array{name: string, slug: string}>
+     */
+    protected function findTags(array $ids, bool $forGuests): array
+    {
         if (!$ids || !$this->extensions->isEnabled('flarum-tags')) {
             return [];
         }
@@ -132,7 +167,8 @@ class Audience
             ->whereKey($ids)
             ->when($forGuests, fn ($query) => $query->whereVisibleTo(new Guest()))
             ->orderBy('id')
-            ->pluck('name', 'id')
+            ->get(['id', 'name', 'slug'])
+            ->mapWithKeys(fn (Tag $tag) => [$tag->id => ['name' => $tag->name, 'slug' => $tag->slug]])
             ->all();
     }
 
@@ -149,6 +185,31 @@ class Audience
         }
 
         return true;
+    }
+
+    /**
+     * The ID of the first post, unless it was deleted or the webhook's audience can't see it.
+     */
+    public function firstPostId(Webhook $webhook, Discussion $discussion): ?int
+    {
+        if (!$discussion->first_post_id) {
+            return null;
+        }
+
+        return $discussion->firstPost()->where('discussion_id', $discussion->id)->when($webhook->asGuest(), fn ($query) => $query->whereVisibleTo(new Guest()))->value('id');
+    }
+
+    /**
+     * Not if it was changed while the discussion was hidden, for example, or if a later change replaced it in the post
+     * about the renaming.
+     */
+    public function canSeeOldTitle(Discussion $discussion, string $title): bool
+    {
+        return $discussion->posts()
+            ->where('type', DiscussionRenamedPost::$type)
+            ->whereVisibleTo(new Guest())
+            ->get()
+            ->contains(fn (Post $post) => $post->content[0] === $title);
     }
 
     /**
@@ -266,7 +327,7 @@ class Audience
             : $tagIds;
     }
 
-    protected function subject(object $event): Discussion|Post|User|Group|null
+    public function subject(object $event): Discussion|Post|User|Group|null
     {
         $subject = $event->post ?? $event->discussion ?? $event->user ?? $event->group ?? null;
 

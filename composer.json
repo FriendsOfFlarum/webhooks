@@ -1,6 +1,6 @@
 {
     "name": "fof/webhooks",
-    "description": "Automatically notify Discord, Slack, and Microsoft Teams when events happen on your Flarum forum.",
+    "description": "Automatically notify Discord, Slack, Microsoft Teams, or any other service when events happen on your Flarum forum.",
     "keywords": [
         "flarum"
     ],
@@ -59,7 +59,10 @@
             },
             "optional-dependencies": [
                 "flarum/tags",
-                "flarum/approval"
+                "flarum/approval",
+                "flarum/gdpr",
+                "flarum/audit",
+                "flarum/mcp"
             ]
         },
         "flarum-cli": {
@@ -95,6 +98,9 @@
         "flarum/phpstan": "^2.0.0",
         "flarum/tags": "*",
         "flarum/approval": "*",
+        "flarum/audit": "*",
+        "flarum/gdpr": "*",
+        "flarum/mcp": "*",
         "flarum/testing": "^2.1"
     },
     "autoload-dev": {

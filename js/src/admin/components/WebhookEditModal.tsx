@@ -11,6 +11,7 @@ import Group from 'flarum/common/models/Group';
 import extractText from 'flarum/common/utils/extractText';
 import ItemList from 'flarum/common/utils/ItemList';
 import Stream from 'flarum/common/utils/Stream';
+import { generateRandomString } from 'flarum/common/utils/string';
 
 import type Tag from 'ext:flarum/tags/common/models/Tag';
 
@@ -47,6 +48,9 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
 
   service!: Stream<string>;
   url!: Stream<string>;
+  /** Blank unless it is being set: the stored one can't be read. */
+  secret!: Stream<string>;
+  removingSecret!: Stream<boolean>;
   events!: Stream<string[]>;
   audience!: Stream<'guests' | 'admins'>;
   tagIds!: Stream<string[]>;
@@ -74,6 +78,8 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
 
     this.service = Stream(webhook.service() ?? services()[0]);
     this.url = Stream(webhook.url() ?? '');
+    this.secret = Stream('');
+    this.removingSecret = Stream(false);
     this.events = Stream(webhook.events());
     this.audience = Stream(webhook.isPublic() ? 'guests' : 'admins');
     this.tagIds = Stream(webhook.tagId());
@@ -171,7 +177,88 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
       10
     );
 
+    if (this.sendsData()) items.add('secret', this.secretField(), 0);
+
     return items;
+  }
+
+  /**
+   * Whether the service gets the events as data, rather than as messages for people to read.
+   */
+  protected sendsData(): boolean {
+    return this.service() === 'json';
+  }
+
+  secretField(): Mithril.Children {
+    const hasSecret = this.webhook.hasSecret();
+    const removing = this.newSecret() === null;
+
+    return (
+      <div className="WebhookEditModal-secret">
+        <FormGroup
+          type="text"
+          name="secret"
+          stream={this.secret}
+          dir="ltr"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck={false}
+          minlength="16"
+          placeholder={hasSecret && !removing ? extractText(app.translator.trans('fof-webhooks.admin.modal.secret_placeholder')) : ''}
+          label={app.translator.trans('fof-webhooks.admin.modal.secret_label')}
+          help={app.translator.trans('fof-webhooks.admin.modal.secret_help')}
+        />
+        <div className="WebhookEditModal-secretActions">{this.secretActions().toArray()}</div>
+        <div className="WebhookEditModal-secretNotice" role="status">
+          {this.newSecret()
+            ? app.translator.trans('fof-webhooks.admin.modal.new_secret_text')
+            : removing && app.translator.trans('fof-webhooks.admin.modal.removing_secret_text')}
+        </div>
+      </div>
+    );
+  }
+
+  secretActions(): ItemList<Mithril.Children> {
+    const items = new ItemList<Mithril.Children>();
+
+    items.add(
+      'generate',
+      <Button className="Button" icon="fas fa-key" disabled={this.loading} onclick={this.generateSecret.bind(this)}>
+        {app.translator.trans('fof-webhooks.admin.modal.generate_secret_button')}
+      </Button>,
+      20
+    );
+
+    if (this.webhook.hasSecret() && !this.newSecret()) {
+      items.add(
+        'remove',
+        <Button className="Button Button--link" disabled={this.loading} onclick={this.toggleRemovingSecret.bind(this)}>
+          {app.translator.trans(`fof-webhooks.admin.modal.${this.removingSecret() ? 'keep' : 'remove'}_secret_button`)}
+        </Button>,
+        10
+      );
+    }
+
+    return items;
+  }
+
+  /**
+   * Null to remove the stored one, undefined to keep it.
+   */
+  protected newSecret(): string | null | undefined {
+    return this.secret().trim() || (this.removingSecret() ? null : undefined);
+  }
+
+  toggleRemovingSecret() {
+    this.removingSecret(!this.removingSecret());
+  }
+
+  generateSecret() {
+    this.secret(generateRandomString(64));
+    m.redraw.sync();
+
+    // Ready to be copied.
+    this.element.querySelector<HTMLInputElement>('[name="secret"]')?.select();
   }
 
   eventFields(): ItemList<Mithril.Children> {
@@ -382,6 +469,7 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
 
   messageFields(): ItemList<Mithril.Children> {
     const items = new ItemList<Mithril.Children>();
+    const data = this.sendsData();
 
     items.add(
       'name',
@@ -389,24 +477,26 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
         type="text"
         name="name"
         stream={this.name}
-        placeholder={app.forum.attribute('title')}
+        placeholder={data ? undefined : app.forum.attribute('title')}
         label={app.translator.trans('fof-webhooks.admin.modal.name_label')}
-        help={app.translator.trans('fof-webhooks.admin.modal.name_help')}
+        help={app.translator.trans(`fof-webhooks.admin.modal.name_${data ? 'data_' : ''}help`)}
       />,
       50
     );
 
-    items.add(
-      'extraText',
-      <FormGroup
-        type="text"
-        name="extraText"
-        stream={this.extraText}
-        label={app.translator.trans('fof-webhooks.admin.modal.extra_text_label')}
-        help={app.translator.trans('fof-webhooks.admin.modal.extra_text_help')}
-      />,
-      40
-    );
+    if (!data) {
+      items.add(
+        'extraText',
+        <FormGroup
+          type="text"
+          name="extraText"
+          stream={this.extraText}
+          label={app.translator.trans('fof-webhooks.admin.modal.extra_text_label')}
+          help={app.translator.trans('fof-webhooks.admin.modal.extra_text_help')}
+        />,
+        40
+      );
+    }
 
     items.add(
       'maxPostContentLength',
@@ -433,14 +523,14 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
       20
     );
 
-    if ('flarum-tags' in flarum.extensions && this.tagIds().length) {
+    if ('flarum-tags' in flarum.extensions && (data || this.tagIds().length)) {
       items.add(
         'includeTags',
         <FormGroup
           type="boolean"
           stream={this.includeTags}
-          label={app.translator.trans('fof-webhooks.admin.modal.include_tags_label')}
-          help={app.translator.trans('fof-webhooks.admin.modal.include_tags_help')}
+          label={app.translator.trans(`fof-webhooks.admin.modal.include_tags_${data ? 'data_' : ''}label`)}
+          help={app.translator.trans(`fof-webhooks.admin.modal.include_tags_${data ? 'data_' : ''}help`)}
         />,
         10
       );
@@ -454,9 +544,12 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
   }
 
   submitData(): Record<string, unknown> {
+    const secret = this.newSecret();
+
     return {
       service: this.service(),
       url: this.url().trim(),
+      ...(this.sendsData() && secret !== undefined && { secret }),
       events: [...this.events()].sort(),
       groupId: Number(this.audience() === 'admins' ? Group.ADMINISTRATOR_ID : Group.GUEST_ID),
       tagId: [...this.tagIds()].sort(),
@@ -510,6 +603,13 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
       this.attrs.oncreated?.(this.webhook);
     }
 
-    Object.assign(this.initialData!, data);
+    const { secret, ...stored } = data;
+
+    Object.assign(this.initialData!, stored);
+
+    if (secret !== undefined && secret === this.newSecret()) {
+      this.secret('');
+      this.removingSecret(false);
+    }
   }
 }

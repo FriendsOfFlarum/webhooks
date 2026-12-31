@@ -540,3 +540,149 @@ test('every field has a label', () => {
     .modal.querySelectorAll<HTMLInputElement>('input, select')
     .forEach((element) => expect(element.labels!.length).toBe(1));
 });
+
+describe('the secret', () => {
+  const SECRET = 'it-is-a-secret-to-everybody';
+  const buttons = (modal: Element) => Array.from(modal.querySelectorAll<HTMLButtonElement>('.WebhookEditModal-secretActions button'));
+  const notice = (modal: Element) => modal.querySelector('.WebhookEditModal-secretNotice')!.textContent;
+
+  beforeEach(() => {
+    onRequest(({ method, body, ...request }) => {
+      const { secret, ...attributes } = body?.attributes ?? {};
+      const response = api({ method, body: { ...body, attributes }, ...request });
+
+      if (secret !== undefined) response.body.data.attributes.hasSecret = secret !== null;
+
+      return response;
+    });
+  });
+
+  test('is only for services that get data', () => {
+    const { modal } = edit({ service: 'slack', hasSecret: true });
+    expect(field(modal, 'secret')).toBeNull();
+    expect(field(modal, 'extraText')).not.toBeNull();
+
+    change(field(modal, 'service'), 'json');
+    m.redraw.sync();
+    expect(field(modal, 'secret')).not.toBeNull();
+    expect(field(modal, 'extraText')).toBeNull();
+
+    type(field(modal, 'secret'), SECRET);
+    change(field(modal, 'service'), 'slack');
+    m.redraw.sync();
+    expect(button(modal).disabled).toBe(true);
+  });
+
+  test('can be generated when adding, ready to be copied', async () => {
+    const modal = mountModal();
+    change(field(modal, 'service'), 'json');
+    m.redraw.sync();
+    type(field(modal, 'url'), 'https://example.invalid/new');
+    expect(notice(modal)).toBe('');
+
+    click(buttons(modal)[0]);
+    const { value, selectionStart, selectionEnd } = field(modal, 'secret');
+    expect(value).toMatch(/^[0-9a-f]{64}$/);
+    expect([selectionStart, selectionEnd]).toEqual([0, 64]);
+    expect(notice(modal)).not.toBe('');
+
+    click(buttons(modal)[0]);
+    expect(field(modal, 'secret').value).not.toBe(value);
+
+    await submit(modal);
+    expect(sent()[0].secret).toMatch(/^[0-9a-f]{64}$/);
+    expect(animateHide).toHaveBeenCalledTimes(1);
+    expect(field(modal, 'secret').value).toBe('');
+  });
+
+  test('is left out when adding without one', async () => {
+    const modal = mountModal();
+    change(field(modal, 'service'), 'json');
+    m.redraw.sync();
+    type(field(modal, 'url'), 'https://example.invalid/new');
+    expect(buttons(modal)).toHaveLength(1);
+    await submit(modal);
+
+    expect(sent()[0]).not.toHaveProperty('secret');
+  });
+
+  test('that is stored is kept unless it is replaced', async () => {
+    const { modal } = edit({ service: 'json', hasSecret: true });
+    expect(field(modal, 'secret').value).toBe('');
+    expect(field(modal, 'secret').placeholder).not.toBe('');
+    expect(button(modal).disabled).toBe(true);
+
+    type(field(modal, 'name'), 'Bot');
+    await submit(modal);
+
+    expect(sent()).toEqual([{ name: 'Bot' }]);
+  });
+
+  test('that is stored can be replaced', async () => {
+    const { modal, webhook } = edit({ service: 'json', hasSecret: true });
+    type(field(modal, 'secret'), ` ${SECRET} `);
+    expect(buttons(modal)).toHaveLength(1);
+    await submit(modal);
+
+    expect(sent()).toEqual([{ secret: SECRET }]);
+    expect(webhook.hasSecret()).toBe(true);
+  });
+
+  test('that is stored can be removed, once that is saved', async () => {
+    const { modal, webhook } = edit({ service: 'json', hasSecret: true });
+
+    click(buttons(modal)[1]);
+    expect(notice(modal)).not.toBe('');
+    expect(field(modal, 'secret').placeholder).toBe('');
+    expect(button(modal).disabled).toBe(false);
+    click(buttons(modal)[1]);
+    expect(notice(modal)).toBe('');
+    expect(button(modal).disabled).toBe(true);
+
+    click(buttons(modal)[1]);
+    await submit(modal);
+
+    expect(sent()).toEqual([{ secret: null }]);
+    expect(webhook.hasSecret()).toBe(false);
+    expect(buttons(modal)).toHaveLength(1);
+  });
+
+  test('that is only spaces does not count as one', async () => {
+    const { modal } = edit({ service: 'json', hasSecret: true });
+
+    click(buttons(modal)[1]);
+    const removing = notice(modal);
+    type(field(modal, 'secret'), ' '.repeat(16));
+
+    expect(notice(modal)).toBe(removing);
+    expect(buttons(modal)).toHaveLength(2);
+  });
+
+  test('is cleared once it is saved, also if the service changed meanwhile', async () => {
+    const { modal } = edit({ service: 'json' });
+    type(field(modal, 'secret'), SECRET);
+    const submitted = submit(modal);
+    change(field(modal, 'service'), 'slack');
+    await submitted;
+
+    change(field(modal, 'service'), 'json');
+    m.redraw.sync();
+    expect(field(modal, 'secret').value).toBe('');
+  });
+
+  test('that is refused stays in the form', async () => {
+    onRequest(() => invalid('secret', 'Too short.'));
+    const { modal } = edit({ service: 'json' });
+    type(field(modal, 'secret'), SECRET);
+    await submit(modal);
+
+    expect(field(modal, 'secret').value).toBe(SECRET);
+    expect(document.activeElement).toBe(field(modal, 'secret'));
+  });
+
+  test('is not needed to offer the tags', () => {
+    const { modal } = edit({ service: 'json', tagId: [] });
+
+    expect(modal.querySelector('.WebhookEditModal-message')!.textContent).toContain('include_tags_data_label');
+  });
+});

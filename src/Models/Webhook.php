@@ -33,6 +33,7 @@ use Throwable;
  * @property bool        $use_plain_text
  * @property bool        $include_tags
  * @property ?int        $max_post_content_length
+ * @property string|null $secret
  */
 class Webhook extends AbstractModel
 {
@@ -41,9 +42,9 @@ class Webhook extends AbstractModel
      */
     protected $table = 'webhooks';
 
-    protected $casts = ['tag_id' => 'array'];
+    protected $casts = ['tag_id' => 'array', 'use_plain_text' => 'boolean', 'include_tags' => 'boolean'];
 
-    protected $hidden = ['url'];
+    protected $hidden = ['url', 'secret'];
 
     /**
      * @param string $service
@@ -76,6 +77,10 @@ class Webhook extends AbstractModel
      */
     public function hideUrl(string $text): string
     {
+        if ($this->secret) {
+            $text = str_replace($this->secret, '[webhook secret]', $text);
+        }
+
         $needles = [];
 
         // Guzzle encodes other characters than ASCII.

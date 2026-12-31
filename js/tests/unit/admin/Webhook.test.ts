@@ -35,6 +35,17 @@ test.each([
   expect(pushWebhook('1', { groupId }).isPublic()).toBe(isPublic);
 });
 
+test.each([200, 500])('a secret is not kept in the store after a save answered with %i', async (status) => {
+  onRequest(() => (status === 200 ? { body: { data: webhookData('1', { hasSecret: true }) } } : { status }));
+
+  const webhook = pushWebhook();
+  await webhook.save({ secret: 'it-is-a-secret-to-everybody' }).catch(() => {});
+
+  expect(writes()[0].body.attributes.secret).toBe('it-is-a-secret-to-everybody');
+  expect(webhook.data.attributes).not.toHaveProperty('secret');
+  expect(webhook.hasSecret()).toBe(status === 200);
+});
+
 test('reads missing and numeric IDs', () => {
   expect(pushWebhook('1', { groupId: 1, tagId: null }).groupId()).toBe('1');
   expect(pushWebhook('1', { groupId: null }).groupId()).toBeNull();

@@ -2,7 +2,7 @@
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg) [![Latest Stable Version](https://img.shields.io/packagist/v/fof/webhooks.svg)](https://packagist.org/packages/fof/webhooks) [![OpenCollective](https://img.shields.io/badge/opencollective-fof-blue.svg)](https://opencollective.com/fof/donate) [![Donate](https://img.shields.io/badge/donate-dsevillamartin-important.svg)](https://dsevilla.dev/donate)
 
-A [Flarum](http://flarum.org) extension that allows you to integrate Flarum with external services via webhooks. Automatically notify Discord, Slack, and Microsoft Teams when events happen on your forum.
+A [Flarum](http://flarum.org) extension that allows you to integrate Flarum with external services via webhooks. Automatically notify Discord, Slack, Microsoft Teams, or any other service when events happen on your forum.
 
 ### Installation
 
@@ -56,6 +56,10 @@ Refer to the official Microsoft Teams documentation for more info: https://suppo
 
 Microsoft shut down the older connectors in May 2026. Nothing is sent to webhooks with a connector's URL (`*.webhook.office.com`), and the admin panel says so: replace the URL with that of a workflow. The other settings of the webhook are kept.
 
+#### Any other service
+
+Choose **JSON (generic)** to send events as data to a service of your own, or any other that accepts it. Any `https://` address works. See [JSON payloads](#json-payloads).
+
 ### Delivery
 
 Each event is delivered to each webhook on its own, so one that fails doesn't hold up or repeat the others. Messages are written in the forum's default language.
@@ -83,6 +87,270 @@ A webhook that doesn't answer keeps the worker busy until it times out, at each 
 
 Deliveries then wait for a worker of that queue, so keep one running: `php flarum queue:work --queue=webhooks`.
 
+### JSON payloads
+
+A **JSON (generic)** webhook sends a `POST` request with an `application/json` body for each event.
+
+#### Headers
+
+| Header | Value |
+|---|---|
+| `X-Flarum-Event` | The name of the event, as in the body |
+| `X-Flarum-Delivery` | The ID of the delivery, as in the body |
+| `X-Flarum-Signature-256` | Only when the webhook has a signing secret: `sha256=` and the HMAC-SHA256 of the body, in lowercase hexadecimal |
+| `User-Agent` | `Flarum-Webhooks/<version> (+<forum URL>)` |
+
+#### Verify the signature
+
+Anyone who knows the receiver's address can send it a request. Set a **signing secret** on the webhook and in the receiver, which can then tell which requests are the forum's:
+
+1. Take the body as it arrived, byte for byte. Parsing the JSON and encoding it again gives other bytes.
+2. Calculate its HMAC-SHA256 with the secret as the key.
+3. Compare that with the header in constant time, such as with PHP's `hash_equals()`. Refuse the request if they differ, or the header is missing.
+
+```php
+$body = file_get_contents('php://input');
+$expected = 'sha256='.hash_hmac('sha256', $body, $secret);
+
+if (!hash_equals($expected, $_SERVER['HTTP_X_FLARUM_SIGNATURE_256'] ?? '')) {
+    http_response_code(401);
+    exit;
+}
+
+$payload = json_decode($body, true);
+```
+
+The format is that of GitHub's `X-Hub-Signature-256`, so code that checks those works with the name of this header.
+
+A secret has 16 to 255 ASCII characters. The admin panel can generate one. It can be replaced or removed there, but not read again. Like the webhook's URL and the forum's mail password, it's stored in the database as it is, because the forum needs it to sign: keep backups of the database private.
+
+#### Handle each delivery once
+
+A delivery can arrive more than once, for example when the receiver accepted it but its answer got lost. Each attempt has the same `delivery`, so keep the IDs you have handled and ignore repeated ones. The ID is part of the signed body, unlike the header. Each webhook has an ID of its own for the same event. Deliveries can also arrive in another order than the events happened; `occurred_at` says when that was.
+
+An attempt describes posts as they are when it's sent, so the body can differ from an earlier one if something was edited in between. Attempts are only repeated with a [queue](#use-a-queue): with the `sync` queue, a delivery that fails is lost.
+
+Answer with a 2xx status as soon as the delivery is stored, and do the work afterwards.
+
+#### Body
+
+| Field | Type | |
+|---|---|---|
+| `version` | integer | The version of this format, now `1`. New fields, events and values can be added without a new version, so ignore what you don't know. Anything else that changes gets a new version. |
+| `event` | string | The name of the event. One that another extension adds can be a PHP class name, such as `Acme\Shop\Event\Sold`. |
+| `delivery` | string | A UUID |
+| `occurred_at` | string | When it happened, in UTC (`2026-03-04T05:06:07Z`). For new discussions and posts, when they were written. |
+| `forum` | object | `url` and `title` |
+| `discussion`, `post`, `user`, `group` | object | What the event is about, see below |
+| `message` | object | For events that other extensions add: `title`, `url` and `text`, each a string or null |
+| `previous` | object or null | What was renamed, with the old values. Null for webhooks that only get what guests can see, except for the title of a discussion if they can see it there. |
+| `actor` | user or null | Who did it. For a new user, the user. Null if it wasn't a user, or, for webhooks that only get what guests can see, if guests can't see who it was. |
+| `extensions` | object | What other extensions add, by extension ID, or `local` for the forum's own `extend.php`. Left out if there is nothing. |
+
+Only the objects of the event are there:
+
+| Event | Objects |
+|---|---|
+| `discussion.started` | `discussion`, `post` (what it was started with, or null if that's gone) |
+| `discussion.renamed` | `discussion`, `previous` (`title`) |
+| `discussion.hidden`, `discussion.restored`, `discussion.deleted` | `discussion` |
+| `post.posted`, `post.revised`, `post.hidden`, `post.restored`, `post.deleted`, `post.approved` | `discussion`, `post` |
+| `user.registered`, `user.deleted` | `user` |
+| `user.renamed` | `user`, `previous` (`username`) |
+| `group.created`, `group.deleted` | `group` |
+| `group.renamed` | `group`, `previous` (`name_singular` and `name_plural`, which can be null) |
+
+- The first post of a discussion comes with `discussion.started`, not as `post.posted`.
+- A webhook that only gets what guests can see isn't told that a post had to be approved. When it is, and the webhook is subscribed to approvals, it gets `discussion.started` or `post.posted`.
+- Such a webhook gets nothing about content that guests can't see. When something is hidden, guests no longer see it, so it isn't told about that either.
+- Email addresses and IP addresses are never part of these objects. Usernames and display names are, also with `flarum/gdpr`, which lists usernames as personal data: treat what you receive accordingly.
+
+`discussion`:
+
+| Field | Type | |
+|---|---|---|
+| `id` | integer | |
+| `title` | string | At the time of the event |
+| `slug` | string or null | As in the URL and the forum's API. Null if the discussion was deleted. |
+| `url` | string or null | Null if the discussion was deleted |
+| `tags` | array of strings or null | The slugs of all its tags that the webhook's audience can see. Null unless **Include the tags** is on and the Tags extension is enabled. |
+| `first_post_id` | integer or null | Null if the first post was deleted, or the webhook's audience can't see it |
+
+`post`:
+
+| Field | Type | |
+|---|---|---|
+| `id` | integer | |
+| `number` | integer or null | Its position in the discussion. Imported posts may not have one. |
+| `type` | string | `comment`, or for what the forum adds itself, for example `discussionRenamed` |
+| `url` | string or null | Null if the post was deleted |
+| `is_first` | boolean | Whether it's the first post of the discussion |
+| `content` | string or null | Cut off with `...` after the **Maximum post length** of the webhook. Null if it isn't a comment, or was deleted before the delivery. For `post.deleted`, webhooks that get everything admins can see still have it. |
+| `content_format` | string | `raw` for what the author wrote, with its markup, or `plain` with **Send posts as plain text** |
+
+`user` and `actor`:
+
+| Field | Type | |
+|---|---|---|
+| `id` | integer | |
+| `username` | string | |
+| `display_name` | string | |
+| `url` | string or null | Null if the user was deleted |
+
+Names are those at the time of the delivery, so for someone renamed since the event, the new ones.
+
+`group`:
+
+| Field | Type | |
+|---|---|---|
+| `id` | integer | |
+| `name_singular` | string | |
+| `name_plural` | string | |
+
+#### Examples
+
+A request for a new reply, as it's sent, signed with the secret `it-is-a-secret-to-everybody`. To try out a receiver, use this body without a line break at the end.
+
+```http
+POST /webhooks/flarum HTTP/1.1
+Host: receiver.example.com
+Content-Type: application/json
+User-Agent: Flarum-Webhooks/2.1.0 (+https://forum.example.com)
+X-Flarum-Event: post.posted
+X-Flarum-Delivery: 4f893ff8-e062-4c19-b051-7a9b297c73c8
+X-Flarum-Signature-256: sha256=54da664fc841ccf2dc7e716bfffd340dfba6b85ef951404af7648d85d15f9e03
+Content-Length: 669
+
+{"version":1,"event":"post.posted","delivery":"4f893ff8-e062-4c19-b051-7a9b297c73c8","occurred_at":"2026-12-29T23:12:14Z","forum":{"url":"https:\/\/forum.example.com","title":"Example Forum"},"discussion":{"id":7,"title":"Welcome to the forum","slug":"7-welcome-to-the-forum","url":"https:\/\/forum.example.com\/d\/7-welcome-to-the-forum","tags":["general"],"first_post_id":17},"post":{"id":18,"number":2,"type":"comment","url":"https:\/\/forum.example.com\/d\/7-welcome-to-the-forum\/2","is_first":false,"content":"Hello, I am **Alice**.","content_format":"raw"},"actor":{"id":4,"username":"alice","display_name":"alice","url":"https:\/\/forum.example.com\/u\/alice"}}
+```
+
+The same body, formatted:
+
+```json
+{
+  "version": 1,
+  "event": "post.posted",
+  "delivery": "4f893ff8-e062-4c19-b051-7a9b297c73c8",
+  "occurred_at": "2026-12-29T23:12:14Z",
+  "forum": {
+    "url": "https://forum.example.com",
+    "title": "Example Forum"
+  },
+  "discussion": {
+    "id": 7,
+    "title": "Welcome to the forum",
+    "slug": "7-welcome-to-the-forum",
+    "url": "https://forum.example.com/d/7-welcome-to-the-forum",
+    "tags": [
+      "general"
+    ],
+    "first_post_id": 17
+  },
+  "post": {
+    "id": 18,
+    "number": 2,
+    "type": "comment",
+    "url": "https://forum.example.com/d/7-welcome-to-the-forum/2",
+    "is_first": false,
+    "content": "Hello, I am **Alice**.",
+    "content_format": "raw"
+  },
+  "actor": {
+    "id": 4,
+    "username": "alice",
+    "display_name": "alice",
+    "url": "https://forum.example.com/u/alice"
+  }
+}
+```
+
+A renamed discussion:
+
+```json
+{
+  "version": 1,
+  "event": "discussion.renamed",
+  "delivery": "05428779-8311-4baf-b5f6-2c41d0bff920",
+  "occurred_at": "2026-12-29T23:12:19Z",
+  "forum": {
+    "url": "https://forum.example.com",
+    "title": "Example Forum"
+  },
+  "discussion": {
+    "id": 7,
+    "title": "Welcome! Say hello",
+    "slug": "7-welcome-say-hello",
+    "url": "https://forum.example.com/d/7-welcome-say-hello",
+    "tags": [
+      "general"
+    ],
+    "first_post_id": 17
+  },
+  "previous": {
+    "title": "Welcome to the forum"
+  },
+  "actor": {
+    "id": 1,
+    "username": "admin",
+    "display_name": "admin",
+    "url": "https://forum.example.com/u/admin"
+  }
+}
+```
+
+A new user:
+
+```json
+{
+  "version": 1,
+  "event": "user.registered",
+  "delivery": "b525c168-4ecc-46c1-8b4d-b22557ed148b",
+  "occurred_at": "2026-12-29T23:12:08Z",
+  "forum": {
+    "url": "https://forum.example.com",
+    "title": "Example Forum"
+  },
+  "user": {
+    "id": 4,
+    "username": "alice",
+    "display_name": "alice",
+    "url": "https://forum.example.com/u/alice"
+  },
+  "actor": {
+    "id": 4,
+    "username": "alice",
+    "display_name": "alice",
+    "url": "https://forum.example.com/u/alice"
+  }
+}
+```
+
+A new group:
+
+```json
+{
+  "version": 1,
+  "event": "group.created",
+  "delivery": "b6b7d5ba-f536-4b1a-a675-dc1cde3e3d9c",
+  "occurred_at": "2026-12-29T23:12:24Z",
+  "forum": {
+    "url": "https://forum.example.com",
+    "title": "Example Forum"
+  },
+  "group": {
+    "id": 7,
+    "name_singular": "Helper",
+    "name_plural": "Helpers"
+  },
+  "actor": {
+    "id": 1,
+    "username": "admin",
+    "display_name": "admin",
+    "url": "https://forum.example.com/u/admin"
+  }
+}
+```
+
 ### For developers
 
 Other extensions can add events and services with `FoF\Webhooks\Extend\FoFWebhooksExtender`: `->listener()` takes an `Action`, `->adapter()` an `Adapter`.
@@ -93,6 +361,20 @@ Other extensions can add events and services with `FoF\Webhooks\Extend\FoFWebhoo
 - An adapter should send with `$this->request()`, which turns any status other than 2xx into an exception. `$this->client` has the timeouts too. `$response->deliveryId` identifies the delivery and is the same for each retry.
 - A message has the time of the event, at each retry too, unless the action sets another one with `setTimestamp()`. `$response->timestamp` is in ISO 8601 format.
 - `$response->getTags()` has the names of the webhook's tags that the discussion has, or had when it was deleted, and that the webhook's audience can see.
+- For **JSON (generic)** webhooks, an event has the name its action sets with `$response->setEventName('shop.sold')`. Start it with the name of your extension. Without one, it's the event's PHP class, for example `Acme\Shop\Event\Sold`. The payload has a `message` object with the `title`, `url` and `text` (each can be null) the action set, and the `actor` is its author. Like the messages for other services, it's sent as the action wrote it: the action decides what guests' webhooks get, and leaves out personal data.
+- `->payload()` adds data to those webhooks' payloads, for any event, under `extensions.<ID of your extension>`:
+
+  ```php
+  (new FoFWebhooksExtender())
+      ->payload(function (Response $response, Webhook $webhook): ?array {
+          $discussion = $response->event->discussion ?? null;
+
+          return $discussion ? ['is_locked' => $discussion->is_locked] : null;
+      }),
+  ```
+
+  The callback can also be the name of an invokable class. Leave out what guests can't see if `$webhook->asGuest()`, and personal data in any case. Fields named like an email address, IP address, password, token or secret are removed, and while `flarum/gdpr` is enabled, those that extensions declared to it as personal data. If the callback fails, that is logged, and the event is sent without its data. Receivers rely on what you add, so keep its names and meaning too.
+- An adapter that builds its own body can send it with `$this->post($url, $body, $headers)`, byte for byte.
 - `FoF\Webhooks\Helpers\Text::limit()` cuts text to a service's limit without splitting characters. Escape what members wrote for the service's markup, after that.
 
 ### Links

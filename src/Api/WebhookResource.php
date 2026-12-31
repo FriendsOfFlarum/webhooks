@@ -21,7 +21,11 @@ use Flarum\Tags\Tag;
 use FoF\Webhooks\Adapters\Adapters;
 use FoF\Webhooks\Listener\TriggerListener;
 use FoF\Webhooks\Models\Webhook;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
+use RuntimeException;
 use Tobyz\JsonApiServer\Context;
 
 /** @extends AbstractDatabaseResource<Webhook> */
@@ -84,6 +88,18 @@ class WebhookResource extends AbstractDatabaseResource
                 ->nullable()
                 ->writable(),
 
+            // Receivers have to have the same bytes: other characters can be encoded, and spaces around it lost.
+            Schema\Str::make('secret')
+                ->rule('filled', fn (Context $context) => Arr::get($context->body(), 'data.attributes.secret') !== null)
+                ->rule('regex:/^[\x21-\x7E][\x20-\x7E]*[\x21-\x7E]$/D')
+                ->minLength(16)
+                ->maxLength(255)
+                ->nullable()
+                ->writable()
+                ->hidden(),
+            Schema\Boolean::make('hasSecret')
+                ->get(fn (Webhook $model) => $model->secret !== null),
+
             Schema\Boolean::make('isValid')
                 ->get(fn (Webhook $model) => $model->isValid()),
         ];
@@ -104,6 +120,20 @@ class WebhookResource extends AbstractDatabaseResource
             Endpoint\Delete::make()
                 ->admin(),
         ];
+    }
+
+    /**
+     * A failed query's message has the values, and is logged.
+     *
+     * @param Webhook $model
+     */
+    protected function saveModel(Model $model, Context $context): void
+    {
+        try {
+            parent::saveModel($model, $context);
+        } catch (QueryException $e) {
+            throw new RuntimeException($model->hideUrl($e->getMessage()));
+        }
     }
 
     /**

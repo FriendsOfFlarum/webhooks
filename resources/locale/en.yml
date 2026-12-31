@@ -44,7 +44,7 @@ fof-webhooks:
     sections:
       webhooks:
         label: => fof-webhooks.admin.tabs.webhooks
-        description: Post a message to a Discord, Slack or Microsoft Teams channel when something happens on your forum.
+        description: Post a message to a Discord, Slack or Microsoft Teams channel, or send data to any other service, when something happens on your forum.
       troubleshooting:
         label: Troubleshooting
         description: Find out why a message didn't arrive.
@@ -76,6 +76,14 @@ fof-webhooks:
       connection_heading: Where to send messages
       service_label: Service
       url_label: Webhook URL
+      secret_label: Signing secret
+      secret_help: Optional. Enter the same secret in the receiving service, so that it can check that a request really comes from your forum. At least 16 characters.
+      secret_placeholder: Leave blank to keep it
+      generate_secret_button: Generate a secret
+      remove_secret_button: Remove the secret
+      keep_secret_button: Keep the secret
+      new_secret_text: Copy this secret to the receiving service. You can't see it here again after you save.
+      removing_secret_text: The secret will be removed when you save, and requests will no longer be signed.
 
       events_heading: When to send a message
       events_description: The webhook doesn't send anything until you turn on at least one event.
@@ -95,7 +103,8 @@ fof-webhooks:
 
       message_heading: How messages look
       name_label: Name
-      name_help: Who the messages are from, for example the name of the bot in Discord or Slack.
+      name_help: Who the messages are from. Discord shows it as the name of the bot. Slack ignores it and shows the name of your Slack app, but other services that accept Slack's format may use it.
+      name_data_help: Helps you to recognize this webhook in the list. It isn't sent.
       extra_text_label: Extra text
       extra_text_help: Added to every message.
       max_post_content_length_label: Maximum post length
@@ -105,6 +114,8 @@ fof-webhooks:
       use_plain_text_help: Removes most of the formatting from posts.
       include_tags_label: Show the matching tags
       include_tags_help: Lists which of the tags chosen above the discussion has.
+      include_tags_data_label: Include the tags
+      include_tags_data_help: Sends all the tags of the discussion that the audience chosen above can see.
 
     errors:
       load_failed: The webhooks could not be loaded.
@@ -125,11 +136,13 @@ fof-webhooks:
         discord: "In Discord, open the channel's settings, then Integrations and Webhooks. Create a webhook and copy its URL."
         slack: "In Slack, add an incoming webhook for the channel and copy its URL. Other services that accept Slack's format work too."
         microsoft-teams: "In Microsoft Teams, open Workflows, choose the template \"Send webhook alerts to a channel\" and copy the webhook URL it gives you."
+        json: The address that events are sent to as JSON. It has to start with https://.
 
       services:
         discord: Discord
         slack: Slack
         microsoft-teams: Microsoft Teams
+        json: JSON (generic)
 
       actions:
         flarum:
@@ -182,3 +195,12 @@ fof-webhooks:
     hidden: Hidden
     renamed: Renamed
     restored: Restored
+
+# Shown by the audit log, when flarum/audit is enabled.
+flarum-audit:
+  lib:
+    browser:
+      fof_webhook:
+        created: Added webhook {webhook}
+        updated: "Changed webhook {webhook}: {keys}"
+        deleted: Deleted webhook {webhook}

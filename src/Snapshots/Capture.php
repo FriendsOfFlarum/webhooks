@@ -44,7 +44,7 @@ class Capture
      */
     protected const DELETED_USER = ['username', 'nickname', 'joined_at', 'discussion_count', 'comment_count'];
 
-    protected const PRIVATE = '/(^|_)(ips?|emails?|passwords?|tokens?|secrets?|api_key)(_|$)/i';
+    protected const PRIVATE = '/(^|_)(ips?|ipv[46]|e_?mails?|passwords?|tokens?|secrets?|(api|private)_?key)(_|$)/i';
 
     /** @var SplObjectStorage<object, ObjectSnapshot|ModelSnapshot> */
     protected SplObjectStorage $captured;
@@ -127,7 +127,7 @@ class Capture
 
         $keyName = $model->getKeyName();
 
-        if (is_string($keyName) && $this->isPrivate($keyName)) {
+        if (is_string($keyName) && static::isPrivate($keyName)) {
             throw new InvalidArgumentException(sprintf('The key of %s is a credential, which cannot be queued.', $model::class));
         }
 
@@ -171,7 +171,7 @@ class Capture
 
         return array_filter(
             Arr::except($model->getAttributes(), $model->getHidden()),
-            fn (string $name) => $name !== 'key' && !$this->isPrivate($name),
+            fn (string $name) => $name !== 'key' && !static::isPrivate($name),
             ARRAY_FILTER_USE_KEY
         );
     }
@@ -194,7 +194,7 @@ class Capture
         return $relations;
     }
 
-    protected function isPrivate(string $name): bool
+    public static function isPrivate(string $name): bool
     {
         return (bool) preg_match(static::PRIVATE, $name);
     }

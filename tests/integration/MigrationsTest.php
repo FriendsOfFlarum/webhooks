@@ -216,6 +216,7 @@ class MigrationsTest extends TestCase
         $this->assertSame($this->files(), $this->repository->getRan($this->extension->getId()));
         $this->assertColumn('events', 'text', false);
         $this->assertColumn('tag_id', 'json', true);
+        $this->assertColumn('secret', 'varchar', true);
         $this->assertSame([], $this->db->getSchemaBuilder()->getForeignKeys('webhooks'));
     }
 
@@ -407,6 +408,26 @@ class MigrationsTest extends TestCase
 
         $this->assertMigrated();
         $this->assertSame(self::EVENTS, $this->webhook('hook')->getEvents());
+    }
+
+    #[Test]
+    public function the_secret_column_can_be_added_and_removed_again(): void
+    {
+        $this->up();
+        $this->db->table('webhooks')->insert($this->row('hook', ['secret' => 'the-secret']));
+        $migration = require $this->extension->getPath().'/migrations/2026_12_29_000002_add_secret_column.php';
+        $schema = $this->db->getSchemaBuilder();
+
+        // Without a transaction, one can have been interrupted halfway.
+        $migration['up']($schema);
+        $this->assertSame('the-secret', $this->webhook('hook')->secret);
+
+        $migration['down']($schema);
+        $migration['down']($schema);
+        $this->assertFalse($schema->hasColumn('webhooks', 'secret'));
+
+        $migration['up']($schema);
+        $this->assertNull($this->webhook('hook')->secret);
     }
 
     #[Test]

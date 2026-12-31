@@ -173,13 +173,30 @@
     }
   }
 
-  &-tags {
+  &-secret {
+    .FormControl {
+      font-family: monospace;
+      text-align: start;
+    }
+
+    .Form-group {
+      margin-bottom: 10px;
+    }
+  }
+
+  &-secretNotice:not(:empty) {
+    margin-top: 10px;
+    color: var(--muted-color);
+  }
+
+  &-tags,
+  &-secretActions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 10px;
 
-    .Button {
+    .Button:not(.Button--link) {
       --button-bg: var(--body-bg);
     }
   }

@@ -27,6 +27,9 @@ export default class Webhook extends Model {
 
   includeTags = Model.attribute<boolean>('includeTags', Boolean);
 
+  /** The secret itself is never sent to the browser. */
+  hasSecret = Model.attribute<boolean>('hasSecret', Boolean);
+
   /** How many saves and deletes haven't been answered yet. */
   pendingRequests = 0;
 
@@ -54,7 +57,8 @@ export default class Webhook extends Model {
   }
 
   save(...args: Parameters<Model['save']>): Promise<ApiResponseSingle<this>> {
-    return this.enqueue(() => super.save(...args));
+    // The store keeps whatever is saved, answered or not.
+    return this.enqueue(() => super.save(...args).finally(() => delete this.data.attributes?.secret));
   }
 
   delete(...args: Parameters<Model['delete']>): ReturnType<Model['delete']> {

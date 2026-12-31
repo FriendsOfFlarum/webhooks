@@ -22,6 +22,7 @@ class Adapters
         Discord\Adapter::NAME          => Discord\Adapter::class,
         Slack\Adapter::NAME            => Slack\Adapter::class,
         MicrosoftTeams\Adapter::NAME   => MicrosoftTeams\Adapter::class,
+        Json\Adapter::NAME             => Json\Adapter::class,
     ];
 
     /**

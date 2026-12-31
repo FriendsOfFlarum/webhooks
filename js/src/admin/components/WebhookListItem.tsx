@@ -19,6 +19,7 @@ const SERVICE_ICONS: Record<string, string> = {
   discord: 'fab fa-discord',
   slack: 'fab fa-slack',
   'microsoft-teams': 'fab fa-microsoft',
+  json: 'fas fa-code',
 };
 
 export interface WebhookListItemAttrs extends ComponentAttrs {
