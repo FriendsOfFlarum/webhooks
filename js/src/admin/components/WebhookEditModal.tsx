@@ -388,29 +388,50 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
       20
     );
 
-    if ('flarum-tags' in flarum.extensions) items.add('tags', this.tagsField(), 10);
+    if ('flarum-tags' in flarum.extensions || this.webhook.tagId().length) items.add('tags', this.tagsField(), 10);
 
     return items;
   }
 
   tagsField(): Mithril.Children {
+    const enabled = 'flarum-tags' in flarum.extensions;
     const label = extractText(app.translator.trans('fof-webhooks.admin.modal.tags_label'));
-    const deleted = this.tagIds().filter(isDeleted);
-    const action = extractText(app.translator.trans('fof-webhooks.admin.modal.choose_tags_button'));
+    const deleted = enabled ? this.tagIds().filter(isDeleted) : [];
 
     return (
       <div className="Form-group" role="group" aria-label={label}>
         <label aria-hidden="true">{label}</label>
-        <div className="helpText">{app.translator.trans('fof-webhooks.admin.modal.tags_help')}</div>
+        <div className="helpText">{app.translator.trans(`fof-webhooks.admin.modal.tags_${enabled ? '' : 'disabled_'}help`)}</div>
         <div className="WebhookEditModal-tags">
           <span>{tagsText(this.tagIds())}</span>
-          <Button className="Button" icon="fas fa-tags" loading={this.loadingTags} disabled={this.loading} onclick={this.chooseTags.bind(this)}>
-            {action}
-          </Button>
+          {enabled ? this.chooseTagsButton() : this.anyTagButton()}
         </div>
         {!!deleted.length && this.deletedTagsNotice(deleted)}
       </div>
     );
+  }
+
+  chooseTagsButton(): Mithril.Children {
+    return (
+      <Button className="Button" icon="fas fa-tags" loading={this.loadingTags} disabled={this.loading} onclick={this.chooseTags.bind(this)}>
+        {app.translator.trans('fof-webhooks.admin.modal.choose_tags_button')}
+      </Button>
+    );
+  }
+
+  /**
+   * Without the Tags extension there are no tags to choose from, only the stored restriction to remove.
+   */
+  anyTagButton(): Mithril.Children {
+    return (
+      <Button className="Button" disabled={this.loading} onclick={this.toggleRemovingTags.bind(this)}>
+        {app.translator.trans(`fof-webhooks.admin.modal.${this.tagIds().length ? 'remove' : 'keep'}_tags_button`)}
+      </Button>
+    );
+  }
+
+  toggleRemovingTags() {
+    this.tagIds(this.tagIds().length ? [] : this.webhook.tagId());
   }
 
   deletedTagsNotice(ids: string[]): Mithril.Children {

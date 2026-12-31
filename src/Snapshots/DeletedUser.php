@@ -20,7 +20,13 @@ class DeletedUser extends User
 {
     protected $table = 'users';
 
+    /** Null, like the username, for someone who was erased. */
     public ?string $displayName = null;
+
+    public static function isNameless(User $user): bool
+    {
+        return $user instanceof self && $user->username === null;
+    }
 
     public function getDisplayNameAttribute(): string
     {

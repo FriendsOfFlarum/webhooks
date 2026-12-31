@@ -25,7 +25,8 @@ class Renamed extends Action
     public function handle(Webhook $webhook, $event): ?Response
     {
         $title = $event->discussion->title;
-        $response = resolve(Audience::class)->canSeeOldTitle($webhook, $event->discussion, $event->oldTitle)
+        $audience = resolve(Audience::class);
+        $response = $audience->canSeeOldTitle($webhook, $event->discussion, $event->oldTitle)
             ? $this->message($event, 'renamed.title', $event->oldTitle)->setDescription($this->translate('discussion.renamed.description', $title))
             : $this->message($event, 'renamed.title_without_old', $title);
 
@@ -33,6 +34,6 @@ class Renamed extends Action
             ->setURL('discussion', [
                 'id' => $event->discussion->id,
             ])
-            ->setAuthor($event->actor);
+            ->setAuthor($audience->canSeeWhoRenamed($webhook, $event->discussion, $event->oldTitle, $event->actor) ? $event->actor : null);
     }
 }

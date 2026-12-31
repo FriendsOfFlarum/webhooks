@@ -17,6 +17,7 @@ use Flarum\Http\SlugManager;
 use Flarum\Http\UrlGenerator;
 use Flarum\User\User;
 use FoF\Webhooks\Models\Webhook;
+use FoF\Webhooks\Snapshots\DeletedUser;
 
 class Response
 {
@@ -130,11 +131,16 @@ class Response
 
     public function getAuthorUrl(): ?string
     {
-        return $this->author?->exists ? $this->userUrl($this->author) : null;
+        return $this->author ? $this->userUrl($this->author) : null;
     }
 
-    public function userUrl(User $user): string
+    public function userUrl(User $user): ?string
     {
+        // One deleted since the event still says it exists.
+        if (!$user->exists || $user instanceof DeletedUser) {
+            return null;
+        }
+
         $slug = resolve(SlugManager::class)->forResource(User::class)->toSlug($user);
 
         // Core inserts it as it is.

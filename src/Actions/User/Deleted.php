@@ -12,6 +12,7 @@
 namespace FoF\Webhooks\Actions\User;
 
 use FoF\Webhooks\Response;
+use FoF\Webhooks\Snapshots\DeletedUser;
 
 /**
  * @extends Action<\Flarum\User\Event\Deleted>
@@ -24,7 +25,9 @@ class Deleted extends Action
     {
         return Response::build($event)
             ->setTitle(
-                $this->translate('user.deleted', $event->user->display_name)
+                DeletedUser::isNameless($event->user)
+                    ? $this->translate('user.deleted_without_name')
+                    : $this->translate('user.deleted', $event->user->display_name)
             )
             ->setAuthor($this->actor($webhook, $event))
             ->setColor('4b7bec');

@@ -30,6 +30,7 @@ fof-webhooks:
         title_without_old: "Renamed a user to `{1}`"
         description: "New username: {1}"
       deleted: "Deleted user `{1}`"
+      deleted_without_name: Deleted a user
 
   adapters:
     errors:
@@ -103,7 +104,10 @@ fof-webhooks:
       audience_admins_option: => fof-webhooks.admin.webhooks.audience_admins_text
       tags_label: Tags
       tags_help: Only send messages about discussions and posts with at least one of these tags. This doesn't apply to user and group events.
+      tags_disabled_help: The Tags extension is disabled, so this webhook sends nothing about discussions and posts. Enable the extension again, or remove the restriction to get messages about all of them.
       choose_tags_button: Choose tags
+      remove_tags_button: Remove the restriction
+      keep_tags_button: Keep the restriction
       deleted_tags_text: "{count, plural, one {One of the chosen tags no longer exists.} other {# of the chosen tags no longer exist.}}"
       remove_deleted_tags_button: "{count, plural, one {Remove it} other {Remove them}}"
 
@@ -129,7 +133,7 @@ fof-webhooks:
       service_not_found: 'The service "{service}" cannot be found. The extension that adds it may be disabled.'
       config_invalid: "The settings of this webhook aren't valid for {service}, so nothing will be sent. Edit it to check the webhook URL and the tags."
       tag_invalid: This webhook is restricted to a tag that no longer exists. Edit it to remove that tag or add others.
-      tag_disabled: This webhook is restricted to certain tags, but the Tags extension is disabled, so the restriction doesn't apply.
+      tag_disabled: This webhook is restricted to certain tags, but the Tags extension is disabled, so nothing is sent about discussions and posts. Enable the extension again, or edit the webhook to remove the restriction.
 
     settings:
       debug_label: Debug logging

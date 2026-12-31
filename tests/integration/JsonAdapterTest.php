@@ -414,7 +414,7 @@ class JsonAdapterTest extends DeliveryTestCase
         $this->both();
         $this->app();
         $event = $this->eventBy($class);
-        $answers = $this->app()->getContainer()->make(Audience::class)->export($event);
+        $answers = $this->app()->getContainer()->make(Audience::class)->export($event, Webhook::query()->get());
         $jobs = array_map(fn (int $id) => serialize(new HandleEvent($event::class, $event, $answers, $id)), [1, 2]);
 
         foreach ($deleted + ['users' => 2] as $table => $id) {

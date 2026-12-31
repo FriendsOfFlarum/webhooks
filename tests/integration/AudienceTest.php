@@ -25,6 +25,7 @@ use Flarum\User\Guest;
 use Flarum\User\User;
 use FoF\Webhooks\Audience;
 use FoF\Webhooks\Jobs\HandleEvent;
+use FoF\Webhooks\Models\Webhook;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Http\Message\ServerRequestInterface;
@@ -73,7 +74,7 @@ class AudienceTest extends WebhooksTestCase
         $this->app();
         $audience = $this->app()->getContainer()->make(Audience::class);
         $event = new Renamed(Discussion::query()->findOrFail(1), 'Old');
-        $job = new HandleEvent(Renamed::class, $event, $audience->export($event));
+        $job = new HandleEvent(Renamed::class, $event, $audience->export($event, Webhook::query()->get()));
 
         unserialize(serialize($job))->handle();
         $this->database()->table('posts')->where('type', 'discussionRenamed')->update(['is_private' => 1]);
@@ -123,7 +124,7 @@ class AudienceTest extends WebhooksTestCase
 
         $shown = new Created(Group::query()->findOrFail(11));
         $hidden = new Created(Group::query()->findOrFail(10));
-        $jobs = array_map(fn (Created $event) => new HandleEvent(Created::class, $event, $audience->export($event)), [$shown, $hidden]);
+        $jobs = array_map(fn (Created $event) => new HandleEvent(Created::class, $event, $audience->export($event, Webhook::query()->get())), [$shown, $hidden]);
 
         $this->database()->table('groups')->where('id', 11)->update(['is_hidden' => 0, 'name_plural' => 'Renamed']);
         $this->database()->table('groups')->where('id', 10)->update(['is_hidden' => 1]);
@@ -144,7 +145,7 @@ class AudienceTest extends WebhooksTestCase
         $post = Post::query()->findOrFail(12);
         $post->delete();
         $event = new PostDeleted($post);
-        $job = new HandleEvent(PostDeleted::class, $event, $audience->export($event));
+        $job = new HandleEvent(PostDeleted::class, $event, $audience->export($event, Webhook::query()->get()));
 
         $this->database()->table('discussions')->where('id', 1)->update(['hidden_at' => '2026-01-01 00:00:00']);
         unserialize(serialize($job))->handle();
@@ -431,14 +432,15 @@ class AudienceTest extends WebhooksTestCase
         $this->webhook('guest-plain', Group::GUEST_ID, ['use_plain_text' => 1]);
         $this->webhook('admin-plain', Group::ADMINISTRATOR_ID, ['use_plain_text' => 1]);
 
+        $for = fn (string $xml, ?User $viewer) => str_replace('Content', match (true) {
+            $viewer instanceof Guest => 'Guest',
+            $viewer?->isAdmin()      => 'Admin',
+            default                  => 'Nobody',
+        }, $xml);
         $this->extend(
             (new Extend\Formatter())
-                ->unparse(fn ($context, string $xml, ?User $viewer = null) => str_replace('Content', $viewer instanceof Guest ? 'Guest' : 'Full', $xml))
-                ->render(fn ($renderer, $context, string $xml, ?ServerRequestInterface $request = null) => str_replace(
-                    'Content',
-                    $request?->getAttribute('actorReference')?->getActor() instanceof Guest ? 'Guest' : 'Full',
-                    $xml
-                ))
+                ->unparse(fn ($context, string $xml, ?User $viewer = null) => $for($xml, $viewer))
+                ->render(fn ($renderer, $context, string $xml, ?ServerRequestInterface $request = null) => $for($xml, $request?->getAttribute('actorReference')?->getActor()))
         );
 
         $this->app();
@@ -448,7 +450,7 @@ class AudienceTest extends WebhooksTestCase
 
         $this->assertSame('Guest of post 2 in 1', $text('guest'));
         $this->assertSame('Guest of post 2 in 1', $text('guest-plain'));
-        $this->assertSame('Full of post 2 in 1', $text('admin'));
-        $this->assertSame('Full of post 2 in 1', $text('admin-plain'));
+        $this->assertSame('Admin of post 2 in 1', $text('admin'));
+        $this->assertSame('Admin of post 2 in 1', $text('admin-plain'));
     }
 }

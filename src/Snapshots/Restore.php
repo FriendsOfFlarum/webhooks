@@ -14,6 +14,7 @@ namespace FoF\Webhooks\Snapshots;
 use Flarum\Post\Post;
 use Flarum\User\Guest;
 use Flarum\User\User;
+use FoF\Webhooks\Erasures;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use ReflectionClass;
@@ -23,9 +24,10 @@ use SplObjectStorage;
 class Restore
 {
     /**
-     * What a message calls something is what it was called at the time of the event.
+     * What admins are told something is called is what it was called at the time of the event. Not people: they may
+     * have changed their name, or had it erased, for a reason.
      */
-    protected const NAMES = ['title', 'username', 'name_singular', 'name_plural'];
+    protected const NAMES = ['title', 'name_singular', 'name_plural'];
 
     /** @var SplObjectStorage<ObjectSnapshot|ModelSnapshot, object> */
     protected SplObjectStorage $restored;
@@ -35,8 +37,10 @@ class Restore
 
     /**
      * @param ModelSnapshot[] $reloaded
+     * @param bool            $currentNames For guests, who may no longer see the old ones.
+     * @param bool            $marksErasure Whether what was deleted before the event was captured without names if it was erased.
      */
-    public function __construct(array $reloaded)
+    public function __construct(array $reloaded, protected bool $currentNames = false, protected bool $marksErasure = true)
     {
         $this->restored = new SplObjectStorage();
         $keys = [];
@@ -107,19 +111,20 @@ class Restore
 
         $model = clone $this->found[$snapshot->class][$snapshot->key];
 
-        return $model->setRawAttributes(array_merge($model->getAttributes(), Arr::only($snapshot->attributes, static::NAMES)), true);
+        return $model->setRawAttributes(array_merge($model->getAttributes(), $this->currentNames ? [] : Arr::only($snapshot->attributes, static::NAMES)), true);
     }
 
     protected function rebuild(ModelSnapshot $snapshot): Model
     {
         $isUser = is_a($snapshot->class, User::class, true) && !is_a($snapshot->class, Guest::class, true);
         $model = $isUser ? new DeletedUser() : new $snapshot->class();
+        $isNameless = $isUser && ($snapshot->isReloaded() || !$this->marksErasure) && resolve(Erasures::class)->mayIncludeDeleted();
         $key = $snapshot->key === null ? [] : [$model->getKeyName() => $snapshot->key];
-        $model->setRawAttributes($key + $snapshot->attributes, true);
+        $model->setRawAttributes($key + ($isNameless ? [] : $snapshot->attributes), true);
         $model->exists = $snapshot->exists;
 
         if ($model instanceof DeletedUser) {
-            $model->displayName = $snapshot->displayName;
+            $model->displayName = $isNameless ? null : $snapshot->displayName;
         }
 
         return $model;

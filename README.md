@@ -66,6 +66,19 @@ Microsoft shut down the older connectors in May 2026. Nothing is sent to webhook
 
 Choose **JSON (generic)** to send events as data to a service of your own, or any other that accepts it. Any `https://` address works. See [JSON payloads](#json-payloads).
 
+#### Choose who can read along
+
+The **Visibility** of a webhook decides what it sends:
+
+- **Only what guests can see**: nothing about content that guests can't open.
+- **Everything admins can see**: also hidden and deleted content, and what awaits approval. Not content that being an admin doesn't give access to, such as private discussions of an extension that lets only their participants in, even if an admin is one of them.
+
+Both are checked when something happens, and again when the message is sent.
+
+A webhook with **Tags** only sends messages about discussions and posts with one of them. While the Tags extension is disabled, it sends nothing about discussions and posts, until the extension is enabled again or you remove the restriction from the webhook. Messages about users and groups don't depend on tags.
+
+Messages use the current names of members, also when a delivery is tried again after someone was renamed or anonymized. When someone's account is erased with `flarum/gdpr`, the message about it doesn't say whose it was.
+
 ### Delivery
 
 Each event is delivered to each webhook on its own, so one that fails doesn't hold up or repeat the others. Messages are written in the forum's default language.
@@ -150,7 +163,7 @@ Answer with a 2xx status as soon as the delivery is stored, and do the work afte
 | `discussion`, `post`, `user`, `group` | object | What the event is about, see below |
 | `message` | object | For events that other extensions add: `title`, `url` and `text`, each a string or null |
 | `previous` | object or null | What was renamed, with the old values. Null for webhooks that only get what guests can see, except for the title of a discussion if they can see it there. |
-| `actor` | user or null | Who did it. For a new user, the user. Null if it wasn't a user, or, for webhooks that only get what guests can see, if guests can't see who it was. |
+| `actor` | user or null | Who did it. For a new user, the user. Null if it wasn't a user, or, for webhooks that only get what guests can see, if guests can't see who it was. For a renamed discussion, that's when they can't see the old title. Also null for someone erased since. |
 | `extensions` | object | What other extensions add, by extension ID, or `local` for the forum's own `extend.php`. Left out if there is nothing. |
 
 Only the objects of the event are there:
@@ -176,7 +189,7 @@ Only the objects of the event are there:
 | Field | Type | |
 |---|---|---|
 | `id` | integer | |
-| `title` | string | At the time of the event |
+| `title` | string | At the time of the event, or for webhooks that only get what guests can see, at the time of the delivery |
 | `slug` | string or null | As in the URL and the forum's API. Null if the discussion was deleted. |
 | `url` | string or null | Null if the discussion was deleted |
 | `tags` | array of strings or null | The slugs of all its tags that the webhook's audience can see. Null unless **Include the tags** is on and the Tags extension is enabled. |
@@ -199,11 +212,11 @@ Only the objects of the event are there:
 | Field | Type | |
 |---|---|---|
 | `id` | integer | |
-| `username` | string | |
-| `display_name` | string | |
+| `username` | string or null | Null if the user was erased with `flarum/gdpr` |
+| `display_name` | string or null | Null if the user was erased with `flarum/gdpr` |
 | `url` | string or null | Null if the user was deleted |
 
-Names are those at the time of the delivery, so for someone renamed since the event, the new ones.
+Names are those at the time of the delivery, so for someone renamed since the event, the new ones. While `flarum/gdpr` is enabled, a user whose account was deleted between the event and the delivery counts as erased. A `user.renamed` that is still to be delivered when the user is erased or anonymized is dropped, and later ones of an anonymized account aren't sent.
 
 `group`:
 
@@ -212,6 +225,8 @@ Names are those at the time of the delivery, so for someone renamed since the ev
 | `id` | integer | |
 | `name_singular` | string | |
 | `name_plural` | string | |
+
+As with the title of a discussion, they are those at the time of the event, or for webhooks that only get what guests can see, at the time of the delivery.
 
 #### Examples
 
@@ -365,6 +380,7 @@ Other extensions can add events and services with `FoF\Webhooks\Extend\FoFWebhoo
 - A model that no longer exists when the job runs has only some of the attributes it had at the time of the event:
   - If it was deleted after the event, a discussion has its `title`, `first_post_id` and `created_at`; a post its `discussion_id`, `number`, `type`, `user_id` and `created_at`; a user the `username`, display name and `joined_at`; and a group its names, `color` and `icon`. All of them have their ID.
   - If it was already deleted when the event happened, it has its attributes and loaded relations. Of a user, there are only the names, and possibly the join date and the discussion and comment counts.
+  - Of a user erased with `flarum/gdpr`, there is only the ID: the `username` is null, and the `display_name` empty. While that extension is enabled, any user deleted after the event counts as erased.
   - Models of other extensions have their attributes in both cases, and their loaded relations if they were already deleted.
   - Hidden attributes, and those named like an email address, IP address, password, token or secret, are always left out.
 - An event's own properties are stored in the queue. Don't put private data in them.
