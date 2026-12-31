@@ -39,6 +39,6 @@ class Posted extends Action
      */
     public function ignore(Webhook $webhook, $event): bool
     {
-        return parent::ignore($webhook, $event) || !isset($event->post->discussion->first_post_id) || $event->post->id === $event->post->discussion->first_post_id;
+        return parent::ignore($webhook, $event) || Post::isOpening($event->post);
     }
 }

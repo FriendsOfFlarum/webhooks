@@ -19,6 +19,7 @@ use Flarum\Group\Group;
 use Flarum\Post\Post;
 use Flarum\User\Guest;
 use Flarum\User\User;
+use FoF\Webhooks\Helpers\Text;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
@@ -44,7 +45,7 @@ class Capture
      */
     protected const DELETED_USER = ['username', 'nickname', 'joined_at', 'discussion_count', 'comment_count'];
 
-    protected const PRIVATE = '/(^|_)(ips?|ipv[46]|e_?mails?|passwords?|tokens?|secrets?|(api|private)_?key)(_|$)/i';
+    protected const PRIVATE = '/(^|_)(i_?ps?|i_?pv[46]|e_?mails?|passwords?|tokens?|secrets?|(api|private)_?key)(_|$)/i';
 
     /** @var SplObjectStorage<object, ObjectSnapshot|ModelSnapshot> */
     protected SplObjectStorage $captured;
@@ -196,6 +197,6 @@ class Capture
 
     public static function isPrivate(string $name): bool
     {
-        return (bool) preg_match(static::PRIVATE, $name);
+        return preg_match(static::PRIVATE, $name) || preg_match(static::PRIVATE, Text::snake($name));
     }
 }

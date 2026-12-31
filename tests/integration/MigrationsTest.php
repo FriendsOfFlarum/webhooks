@@ -373,6 +373,32 @@ class MigrationsTest extends TestCase
     }
 
     #[Test]
+    public function discord_urls_are_changed_to_https(): void
+    {
+        $this->createTableOfLastRelease();
+        $path = 'discord.com/api/webhooks/1/token?thread_id=2';
+        $long = str_pad("http://$path&x=", 511, 'x');
+        $urls = [
+            $long                           => ['discord', $long],
+            "http://$path&x=http://"        => ['discord', "https://$path&x=http://"],
+            "http://$path"                  => ['discord', "https://$path"],
+            "http://canary.$path"           => ['discord', "https://canary.$path"],
+            "https://$path&x=http://"       => ['discord', "https://$path&x=http://"],
+            "http://chat.test/discord.com/" => ['slack', 'http://chat.test/discord.com/'],
+            "http://$path&slack"            => ['slack', "http://$path&slack"],
+        ];
+
+        foreach ($urls as $url => [$service]) {
+            $this->db->table('webhooks')->insert($this->oldRow('', ['service' => $service, 'url' => $url, 'use_plain_text' => false]));
+        }
+
+        $this->up();
+
+        $this->assertMigrated();
+        $this->assertSame(array_column($urls, 1), $this->db->table('webhooks')->orderBy('id')->pluck('url')->all());
+    }
+
+    #[Test]
     public function rolls_back_and_can_be_installed_again(): void
     {
         $this->up();

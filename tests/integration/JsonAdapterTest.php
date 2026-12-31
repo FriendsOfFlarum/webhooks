@@ -706,6 +706,19 @@ class JsonAdapterTest extends DeliveryTestCase
     }
 
     #[Test]
+    public function an_imported_opening_post_without_a_number_is_what_the_discussion_was_started_with(): void
+    {
+        $this->json('hook', Group::GUEST_ID);
+        $this->app();
+        $this->database()->table('posts')->where('id', 11)->update(['number' => null]);
+
+        $this->dispatch(new DiscussionEvent\Started(Discussion::query()->findOrFail(1), User::query()->findOrFail(2)));
+
+        $this->assertSame(11, $this->sent('hook')['post']['id']);
+        $this->assertTrue($this->sent('hook')['post']['is_first']);
+    }
+
+    #[Test]
     public function a_deleted_discussion_has_no_first_post_even_if_it_was_loaded(): void
     {
         $this->useDatabaseQueue();

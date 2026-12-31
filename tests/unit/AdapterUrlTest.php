@@ -31,6 +31,7 @@ class AdapterUrlTest extends TestCase
             'discord, old domain'       => [Discord::class, 'https://discordapp.com/api/webhooks/123/token', true],
             'discord, canary'           => [Discord::class, 'https://canary.discord.com/api/webhooks/123/token', true],
             'discord, thread'           => [Discord::class, 'https://discord.com/api/webhooks/123/token?thread_id=4', true],
+            'discord, not https'        => [Discord::class, 'http://discord.com/api/webhooks/123/token', false],
             'discord, other host'       => [Discord::class, 'https://example.com/discord.com/api/webhooks/123/token', false],
             'discord, no token'         => [Discord::class, 'https://discord.com/api/webhooks/123/', false],
             'slack'                     => [Slack::class, 'https://hooks.slack.com/services/T0/B0/x', true],

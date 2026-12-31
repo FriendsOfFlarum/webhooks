@@ -26,6 +26,8 @@ use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Exception\TransferException;
 use GuzzleHttp\Psr7\Request;
 use Illuminate\Container\Container;
+use Illuminate\Contracts\Queue\Queue;
+use Illuminate\Queue\SyncQueue;
 use Psr\Http\Message\ResponseInterface;
 use Throwable;
 
@@ -219,11 +221,13 @@ abstract class Adapter
      */
     protected function timeouts(): array
     {
+        // Members wait for the answer on the sync queue.
+        [$connect, $total] = resolve(Queue::class) instanceof SyncQueue ? [2, 5] : [5, 15];
         $config = resolve(Config::class)['webhooks'] ?? [];
         // Queue workers stop a job after 60 seconds by default.
         $limit = fn (string $name, int $default) => is_numeric($config[$name] ?? null) && $config[$name] > 0 ? min((float) $config[$name], 45) : $default;
 
-        return ['connect_timeout' => $limit('connect_timeout', 5), 'timeout' => $limit('timeout', 15)];
+        return ['connect_timeout' => $limit('connect_timeout', $connect), 'timeout' => $limit('timeout', $total)];
     }
 
     /**

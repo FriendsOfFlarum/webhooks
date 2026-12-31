@@ -28,6 +28,7 @@ use Flarum\User\Event as UserEvent;
 use Flarum\User\User;
 use FoF\Webhooks\Audience;
 use FoF\Webhooks\Helpers\Post as PostHelper;
+use FoF\Webhooks\Helpers\Text;
 use FoF\Webhooks\Models\Webhook;
 use FoF\Webhooks\Response;
 use FoF\Webhooks\Snapshots\Capture;
@@ -173,8 +174,7 @@ class Payload
         // Null if the webhook's audience can't see it.
         $post = $firstPostId ? $discussion->firstPost : null;
 
-        // If the one it was started with has been deleted, a reply may have become the first post.
-        return $post?->id === $firstPostId && $post?->number === 1 ? $this->post($webhook, $post, $discussion) : null;
+        return $post && PostHelper::isOpening($post->setRelation('discussion', $discussion)) ? $this->post($webhook, $post, $discussion) : null;
     }
 
     /**
@@ -280,20 +280,12 @@ class Payload
     {
         if ($data instanceof stdClass) {
             $personal = $this->extensions->isEnabled('flarum-gdpr') ? $this->container->make(DataProcessor::class)->getPiiKeysForSerialization() : [];
-            $isPrivate = fn (string $key) => Capture::isPrivate($key) || in_array($key, $personal, true);
-            $data = array_filter((array) $data, fn (int|string $key) => !$isPrivate((string) $key) && !$isPrivate($this->snake((string) $key)), ARRAY_FILTER_USE_KEY);
+            $isPrivate = fn (string $key) => Capture::isPrivate($key) || array_intersect([$key, Text::snake($key)], $personal);
+            $data = array_filter((array) $data, fn (int|string $key) => !$isPrivate((string) $key), ARRAY_FILTER_USE_KEY);
 
             return (object) array_map($this->withoutPrivateData(...), $data);
         }
 
         return is_array($data) ? array_map($this->withoutPrivateData(...), $data) : $data;
-    }
-
-    /**
-     * Unlike `Str::snake()`, it keeps capitals together: `userIP` is `user_ip`.
-     */
-    protected function snake(string $key): string
-    {
-        return strtolower(preg_replace(['/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/', '/[^A-Za-z0-9]+/'], '_', $key));
     }
 }

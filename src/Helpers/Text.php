@@ -35,4 +35,12 @@ class Text
 
         return mb_strlen($text) > $limit ? rtrim(static::cut($text, $limit - 1)).'…' : $text;
     }
+
+    /**
+     * Unlike `Str::snake()`, it keeps capitals together: `userIP` is `user_ip`.
+     */
+    public static function snake(string $name): string
+    {
+        return strtolower(preg_replace(['/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/', '/[^A-Za-z0-9]+/'], '_', $name));
+    }
 }

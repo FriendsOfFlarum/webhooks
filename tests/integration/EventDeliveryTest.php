@@ -119,6 +119,67 @@ class EventDeliveryTest extends WebhooksTestCase
         }
     }
 
+    /**
+     * @return array<string, array{int, array<string, mixed>, bool, string[]}> The discussion, a change to all its posts, whether to delete the opening post, and the messages
+     */
+    public static function replies(): array
+    {
+        return [
+            'the opening post is still there'  => [1, [], false, ['New post in `Public topic`']],
+            'the opening post was deleted'     => [6, [], false, ['New post in `Headless public topic`']],
+            'imported, without numbers'        => [1, ['number' => null], false, ['New post in `Public topic`']],
+            'imported, opening post deleted'   => [1, ['number' => null], true, ['Deleted post in `Public topic`', 'New post in `Public topic`']],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('replies')]
+    public function every_reply_is_announced(int $discussion, array $attributes, bool $deleteFirst, array $titles): void
+    {
+        $this->webhook('admin', Group::ADMINISTRATOR_ID);
+        $this->webhook('guest', Group::GUEST_ID);
+        $this->app();
+
+        if ($attributes) {
+            $this->database()->table('posts')->where('discussion_id', $discussion)->update($attributes);
+        }
+        if ($deleteFirst) {
+            $this->assertSame(204, $this->api('DELETE', "/posts/{$discussion}1"));
+        }
+
+        $this->assertSame(201, $this->api('POST', '/posts', 'posts', ['content' => 'Reply'], ['discussion' => ['data' => ['type' => 'discussions', 'id' => (string) $discussion]]]));
+
+        $this->assertSame($titles, $this->titles('admin'));
+        $this->assertSame($titles, $this->titles('guest'));
+    }
+
+    public static function approvals(): array
+    {
+        return [
+            'an opening post'                    => [11, 1, 11, 'Started discussion `Public topic`'],
+            'a reply'                            => [12, 2, 11, 'New post in `Public topic`'],
+            'a reply that became the first post' => [12, 2, 12, 'New post in `Public topic`'],
+            'an imported opening post'           => [11, null, 11, 'Started discussion `Public topic`'],
+            'the first numbered post, a reply'   => [12, 1, 11, 'New post in `Public topic`'],
+            'the same, without the opening post' => [12, 1, null, 'New post in `Public topic`'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('approvals')]
+    public function guests_webhooks_get_approved_posts_as_what_they_are(int $id, ?int $number, ?int $firstPostId, string $title): void
+    {
+        $this->webhook('guest', Group::GUEST_ID);
+        $this->app();
+        $this->database()->table('posts')->where('discussion_id', 1)->update(['number' => null]);
+        $this->database()->table('posts')->where('id', $id)->update(['number' => $number]);
+        $this->database()->table('discussions')->where('id', 1)->update(['first_post_id' => $firstPostId]);
+
+        $this->dispatch(new PostWasApproved(Post::query()->findOrFail($id), User::query()->findOrFail(1)));
+
+        $this->assertSame([$title], $this->titles('guest'));
+    }
+
     #[Test]
     public function approving_a_post_whose_author_was_deleted_is_sent(): void
     {
