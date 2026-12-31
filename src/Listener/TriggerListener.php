@@ -16,6 +16,7 @@ use Flarum\Post\Event\Posted;
 use FoF\Webhooks\Actions;
 use FoF\Webhooks\Audience;
 use FoF\Webhooks\Deliveries;
+use FoF\Webhooks\Helpers\Post;
 use FoF\Webhooks\Snapshots\EventSnapshot;
 use Illuminate\Contracts\Events\Dispatcher;
 use Throwable;
@@ -61,8 +62,7 @@ class TriggerListener
 
             // Actions of other extensions decide for themselves which webhooks an event is for.
             if ($answers && str_starts_with(self::$listeners[$name], 'FoF\\Webhooks\\Actions\\')) {
-                // The first post of a discussion is announced with it.
-                $webhooks = $event instanceof Posted && $event->post->number === 1
+                $webhooks = $event instanceof Posted && Post::isOpening($event->post)
                     ? $webhooks->take(0)
                     : $this->audience->filter($webhooks, $event, $answers);
             }

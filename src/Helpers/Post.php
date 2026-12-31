@@ -19,6 +19,24 @@ use Html2Text\Html2Text;
 class Post
 {
     /**
+     * Whether it's the post its discussion was started with, which is announced with the discussion.
+     */
+    public static function isOpening(\Flarum\Post\Post $post): bool
+    {
+        $firstPostId = $post->discussion?->first_post_id;
+
+        if ($firstPostId !== null) {
+            // A reply can become the first post when the opening post is erased. Imported posts can be without a number.
+            return $post->id === $firstPostId && ($post->number ?? 1) === 1;
+        }
+
+        // The discussion is still being created, or has lost its opening post. Where imported posts have no numbers, the
+        // first reply made here gets number 1.
+        return $post->number === 1
+            && !\Flarum\Post\Post::query()->where('discussion_id', $post->discussion_id)->where('id', '<', $post->id)->exists();
+    }
+
+    /**
      * @param \Flarum\Post\Post|null $post
      * @param Webhook|null           $webhook
      *

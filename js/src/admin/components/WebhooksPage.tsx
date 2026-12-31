@@ -3,8 +3,10 @@ import type Mithril from 'mithril';
 import app from 'flarum/admin/app';
 import ExtensionPage, { type ExtensionPageAttrs } from 'flarum/admin/components/ExtensionPage';
 import SettingsSection from 'flarum/admin/components/SettingsSection';
+import Alert from 'flarum/common/components/Alert';
 import Button from 'flarum/common/components/Button';
 import Form from 'flarum/common/components/Form';
+import Link from 'flarum/common/components/Link';
 import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
 import Placeholder from 'flarum/common/components/Placeholder';
 import type { TabItem } from 'flarum/common/components/Tabs';
@@ -96,6 +98,7 @@ export default class WebhooksPage extends ExtensionPage {
     const webhooks = this.webhooks.filter((webhook) => webhook.exists);
 
     return [
+      webhooks.length ? this.noticeItems().toArray() : null,
       webhooks.length ? (
         <ul className="WebhookList">{webhooks.map(this.webhookItem.bind(this))}</ul>
       ) : (
@@ -103,6 +106,32 @@ export default class WebhooksPage extends ExtensionPage {
       ),
       <div className="WebhooksSection-actions">{this.actionItems().toArray()}</div>,
     ];
+  }
+
+  /**
+   * Above the webhooks, if there are any.
+   */
+  noticeItems(): ItemList<Mithril.Children> {
+    const items = new ItemList<Mithril.Children>();
+
+    if ((app.data.queueDriver || 'sync') === 'sync') {
+      items.add(
+        'syncQueue',
+        <Alert
+          className="WebhooksSection-queueNotice"
+          type="warning"
+          dismissible={false}
+          icon="fas fa-hourglass-half"
+          title={app.translator.trans('fof-webhooks.admin.notices.sync_queue_title')}
+        >
+          {app.translator.trans('fof-webhooks.admin.notices.sync_queue_text', {
+            link: <Link href="https://docs.flarum.org/queue" external={true} target="_blank" />,
+          })}
+        </Alert>
+      );
+    }
+
+    return items;
   }
 
   webhookItem(webhook: Webhook, index: number): Mithril.Children {

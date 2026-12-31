@@ -16,7 +16,11 @@ composer require fof/webhooks
 
 ```sh
 composer update fof/webhooks
+php flarum migrate
+php flarum cache:clear
 ```
+
+If the forum has a [queue](#use-a-queue), its workers have to restart to use the new version. Clearing the cache makes them stop after their current job: start them again, unless a process manager or the scheduler does that.
 
 ### Usage
 
@@ -66,7 +70,7 @@ Choose **JSON (generic)** to send events as data to a service of your own, or an
 
 Each event is delivered to each webhook on its own, so one that fails doesn't hold up or repeat the others. Messages are written in the forum's default language.
 
-- A webhook has 5 seconds to accept the connection and 15 seconds in total to answer. To change that, up to 45 seconds, add this to `config.php`:
+- A webhook has 5 seconds to accept the connection and 15 seconds in total to answer. With the `sync` queue, for which members wait, it has 2 and 5 seconds. To change that for either, up to 45 seconds, add this to `config.php`:
 
   ```php
   'webhooks' => [
@@ -79,7 +83,7 @@ Each event is delivered to each webhook on its own, so one that fails doesn't ho
 
 #### Use a queue
 
-Retries need a queue with a worker, such as [Flarum's database queue](https://docs.flarum.org/queue) or Redis with [fof/redis](https://github.com/FriendsOfFlarum/redis), and so does delivering messages in the background. With the `sync` queue, messages are sent while the member who caused the event waits, one webhook after another, and only once: a failure is recorded, but the message is lost. The member's action always succeeds. We recommend a real queue for any forum with webhooks.
+Retries need a queue with a worker, such as [Flarum's database queue](https://docs.flarum.org/queue) or Redis with [fof/redis](https://github.com/FriendsOfFlarum/redis), and so does delivering messages in the background. With the `sync` queue, messages are sent while the member who caused the event waits, one webhook after another, and only once: a failure is recorded, but the message is lost. The admin panel says so too. The member's action always succeeds. We recommend a real queue for any forum with webhooks.
 
 A webhook that doesn't answer keeps the worker busy until it times out, at each attempt. On a busy forum, send deliveries to a queue with its own worker, in the forum's `extend.php`, so that emails and notifications don't wait for them:
 
@@ -358,9 +362,13 @@ A new group:
 Other extensions can add events and services with `FoF\Webhooks\Extend\FoFWebhooksExtender`: `->listener()` takes an `Action`, `->adapter()` an `Adapter`.
 
 - Messages are built in the queued job. It carries the event's own properties as they are, but the models in them are loaded again. An action can read all of them as usual. An event with a closure, or an object of a class built into PHP other than dates and enums, can't be queued; it's logged and not sent.
-- A model that no longer exists when the job runs has the attributes it had at the time, except hidden attributes and those named like an email address, IP address, password, token or secret. If it was already deleted when the event happened, it has its loaded relations too. Of a deleted user, there are only the names, and possibly the join date and the discussion and comment counts.
+- A model that no longer exists when the job runs has only some of the attributes it had at the time of the event:
+  - If it was deleted after the event, a discussion has its `title`, `first_post_id` and `created_at`; a post its `discussion_id`, `number`, `type`, `user_id` and `created_at`; a user the `username`, display name and `joined_at`; and a group its names, `color` and `icon`. All of them have their ID.
+  - If it was already deleted when the event happened, it has its attributes and loaded relations. Of a user, there are only the names, and possibly the join date and the discussion and comment counts.
+  - Models of other extensions have their attributes in both cases, and their loaded relations if they were already deleted.
+  - Hidden attributes, and those named like an email address, IP address, password, token or secret, are always left out.
 - An event's own properties are stored in the queue. Don't put private data in them.
-- An adapter should send with `$this->request()`, which turns any status other than 2xx into an exception. `$this->client` has the timeouts too. `$response->deliveryId` identifies the delivery and is the same for each retry.
+- An adapter should send with `$this->request()`, which turns any status other than 2xx into an exception. `$this->client` has the timeouts too, also the shorter ones for the `sync` queue. `$response->deliveryId` identifies the delivery and is the same for each retry.
 - A message has the time of the event, at each retry too, unless the action sets another one with `setTimestamp()`. `$response->timestamp` is in ISO 8601 format.
 - `$response->getTags()` has the names of the webhook's tags that the discussion has, or had when it was deleted, and that the webhook's audience can see.
 - For **JSON (generic)** webhooks, an event has the name its action sets with `$response->setEventName('shop.sold')`. Start it with the name of your extension. Without one, it's the event's PHP class, for example `Acme\Shop\Event\Sold`. The payload has a `message` object with the `title`, `url` and `text` (each can be null) the action set, and the `actor` is its author. Like the messages for other services, it's sent as the action wrote it: the action decides what guests' webhooks get, and leaves out personal data.

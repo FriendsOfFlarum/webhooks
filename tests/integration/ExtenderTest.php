@@ -94,20 +94,23 @@ class ExtenderTest extends DeliveryTestCase
     {
         $this->app();
         $post = Post::query()->with('discussion.tags', 'user')->findOrFail(12);
-        $post->setAttribute('ip_address', '203.0.113.7');
         $post->setAttribute('custom', 'Kept');
-        $post->setAttribute('guest_email', 'a@example.com');
-        $post->setAttribute('edit_token', 'secret');
+        $private = ['ip_address', 'guest_email', 'edit_token', 'accessToken', 'userEmail', 'APIKey', 'IPAddress', 'userIPs', 'clientIPv6'];
+        foreach ($private as $attribute) {
+            $post->setAttribute($attribute, 'secret');
+        }
+        $post->setAttribute('shippingZip', 'Kept');
         $post->exists = $post->discussion->exists = false;
 
         $restored = unserialize(serialize(new EventSnapshot((object) ['post' => $post])))->restore()->post;
 
         $this->assertFalse($restored->exists);
         $this->assertSame('Kept', $restored->custom);
+        $this->assertSame('Kept', $restored->shippingZip);
         $this->assertSame('Content of post 2 in 1', $restored->content);
         $this->assertSame('Public tag', $restored->discussion->tags[0]->name);
         $this->assertSame('normal', $restored->user->username);
-        foreach (['ip_address', 'guest_email', 'edit_token'] as $attribute) {
+        foreach ($private as $attribute) {
             $this->assertArrayNotHasKey($attribute, $restored->getAttributes());
         }
     }

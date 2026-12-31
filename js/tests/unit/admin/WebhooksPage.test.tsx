@@ -36,6 +36,7 @@ const open = async (tab?: string) => {
 
 const ids = (page: Element) => Array.from(page.querySelectorAll('[data-webhook-id]')).map((item) => item.getAttribute('data-webhook-id'));
 const item = (page: Element, id = '1') => page.querySelector(`[data-webhook-id="${id}"]`)!;
+const notice = (page: Element) => page.querySelector('.WebhooksSection-queueNotice');
 const addButton = (page: Element) => page.querySelector<HTMLElement>('.WebhooksSection-actions button')!;
 
 describe('the list', () => {
@@ -108,14 +109,47 @@ describe('the list', () => {
     expect(addButton(page)).not.toBeNull();
   });
 
-  test('an added webhook appears in it', async () => {
+  test('an added webhook appears in it, with the notice about the queue', async () => {
+    webhooks = [];
     const page = await open();
+    expect(notice(page)).toBeNull();
+
     const show = jest.spyOn(app.modal, 'show').mockResolvedValue();
     addButton(page).click();
-    (show.mock.calls[0][1] as { oncreated: (webhook: Webhook) => void }).oncreated(pushWebhook('9'));
+    const { oncreated } = show.mock.calls[0][1] as { oncreated: (webhook: Webhook) => void };
+    oncreated(pushWebhook('8'));
+    oncreated(pushWebhook('9'));
     m.redraw.sync();
 
-    expect(ids(page)).toEqual(['1', '2', '9']);
+    expect(ids(page)).toEqual(['8', '9']);
+    expect(notice(page)).not.toBeNull();
+  });
+});
+
+describe('the notice about the queue', () => {
+  afterEach(() => {
+    app.data.queueDriver = 'sync';
+  });
+
+  test.each([
+    ['sync', true],
+    [undefined, true],
+    ['database', false],
+    ['redis', false],
+  ])('with the queue driver %s', async (driver, shown) => {
+    app.data.queueDriver = driver as string;
+    const page = await open();
+
+    expect(notice(page) !== null).toBe(shown);
+    if (shown) expect(notice(page)!.textContent).toContain('notices.sync_queue');
+  });
+
+  test('can be extended', async () => {
+    const { noticeItems } = WebhooksPage.prototype;
+    extend(WebhooksPage.prototype, 'noticeItems', (items) => items.remove('syncQueue'));
+
+    expect(notice(await open())).toBeNull();
+    WebhooksPage.prototype.noticeItems = noticeItems;
   });
 });
 

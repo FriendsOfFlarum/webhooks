@@ -69,6 +69,10 @@ fof-webhooks:
       no_events_text: This webhook doesn't send anything yet. Edit it to choose some events.
       unavailable_events_text: This webhook doesn't send anything, because the extension its events come from is disabled. Edit it to choose other events.
 
+    notices:
+      sync_queue_title: Messages are sent while members wait
+      sync_queue_text: "Your forum has no queue, so whoever posts or does something else waits until each webhook has answered. Messages that fail aren't sent again. <link>Set up a queue</link> to send them in the background and try again after a failure."
+
     modal:
       add_title: => fof-webhooks.admin.webhooks.add_button
       edit_title: Edit webhook

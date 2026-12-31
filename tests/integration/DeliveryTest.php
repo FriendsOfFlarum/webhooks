@@ -53,27 +53,53 @@ class DeliveryTest extends DeliveryTestCase
         return fn (RequestInterface $request) => Create::rejectionFor(new ConnectException('cURL error 28: Operation timed out for '.$request->getUri(), $request));
     }
 
-    #[Test]
-    public function requests_have_timeouts(): void
+    protected function assertTimeouts(int $connect, int $total): void
     {
-        $this->webhook('hook', Group::ADMINISTRATOR_ID);
+        $this->assertNotEmpty($this->requests);
 
-        $this->rename();
-
-        $this->assertEquals(5, $this->requests[0]['options']['connect_timeout']);
-        $this->assertEquals(15, $this->requests[0]['options']['timeout']);
+        foreach ($this->requests as $request) {
+            $this->assertEquals([$connect, $total], [$request['options']['connect_timeout'], $request['options']['timeout']]);
+        }
     }
 
     #[Test]
-    public function timeouts_can_be_configured(): void
+    #[DataProvider('queues')]
+    public function requests_have_timeouts(bool $worker): void
     {
-        $this->config('webhooks', ['connect_timeout' => 2, 'timeout' => 3600]);
         $this->webhook('hook', Group::ADMINISTRATOR_ID);
+
+        if ($worker) {
+            $this->useDatabaseQueue();
+        }
 
         $this->rename();
 
-        $this->assertEquals(2, $this->requests[0]['options']['connect_timeout']);
-        $this->assertEquals(45, $this->requests[0]['options']['timeout'], 'Longer than a queue worker may run a job.');
+        if ($worker) {
+            $this->work();
+        }
+
+        $worker ? $this->assertTimeouts(5, 15) : $this->assertTimeouts(2, 5);
+    }
+
+    #[Test]
+    #[DataProvider('queues')]
+    public function timeouts_can_be_configured(bool $worker): void
+    {
+        $this->config('webhooks', ['connect_timeout' => 3, 'timeout' => 3600]);
+        $this->webhook('hook', Group::ADMINISTRATOR_ID);
+
+        if ($worker) {
+            $this->useDatabaseQueue();
+        }
+
+        $this->rename();
+
+        if ($worker) {
+            $this->work();
+        }
+
+        // Longer than that, a queue worker may stop the job.
+        $this->assertTimeouts(3, 45);
     }
 
     public static function failures(): array
@@ -308,8 +334,7 @@ class DeliveryTest extends DeliveryTestCase
 
         $this->rename();
 
-        $this->assertEquals(5, $this->requests[0]['options']['connect_timeout']);
-        $this->assertEquals(15, $this->requests[0]['options']['timeout']);
+        $this->assertTimeouts(2, 5);
     }
 
     #[Test]
