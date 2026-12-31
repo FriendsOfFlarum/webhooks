@@ -18,6 +18,9 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     webhook: Webhook;
     service: Stream<string>;
     url: Stream<string>;
+    /** Blank unless it is being set: the stored one can't be read. */
+    secret: Stream<string>;
+    removingSecret: Stream<boolean>;
     events: Stream<string[]>;
     audience: Stream<'guests' | 'admins'>;
     tagIds: Stream<string[]>;
@@ -42,6 +45,18 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     sections(): ItemList<Mithril.Children>;
     section(key: string, fields: ItemList<Mithril.Children>): Mithril.Children;
     connectionFields(): ItemList<Mithril.Children>;
+    /**
+     * Whether the service gets the events as data, rather than as messages for people to read.
+     */
+    protected sendsData(): boolean;
+    secretField(): Mithril.Children;
+    secretActions(): ItemList<Mithril.Children>;
+    /**
+     * Null to remove the stored one, undefined to keep it.
+     */
+    protected newSecret(): string | null | undefined;
+    toggleRemovingSecret(): void;
+    generateSecret(): void;
     eventFields(): ItemList<Mithril.Children>;
     groupEvents(): Record<string, WebhookEvent[]>;
     protected parseEvent(className: string): {

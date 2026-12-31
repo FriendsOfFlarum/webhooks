@@ -14,6 +14,8 @@ export default class Webhook extends Model {
     usePlainText: () => boolean;
     maxPostContentLength: () => number | null;
     includeTags: () => boolean;
+    /** The secret itself is never sent to the browser. */
+    hasSecret: () => boolean;
     /** How many saves and deletes haven't been answered yet. */
     pendingRequests: number;
     protected lastRequest: Promise<unknown>;
