@@ -14,6 +14,7 @@ namespace FoF\Webhooks;
 use Flarum\Audit\Extend\Audit;
 use Flarum\Extend;
 use Flarum\Frontend\Document;
+use Flarum\Gdpr\Events\Erasing;
 use Flarum\Gdpr\Extend\UserData;
 use Flarum\Mcp\Extend\Mcp;
 use FoF\Webhooks\Adapters\Adapters;
@@ -53,6 +54,7 @@ return [
         ->whenExtensionEnabled('flarum-gdpr', fn () => [
             // It lists usernames and nicknames itself.
             (new UserData())->addPiiKeysForSerialization('display_name'),
+            (new Extend\Event())->listen(Erasing::class, [Erasures::class, 'remember']),
         ])
         ->whenExtensionEnabled('flarum-mcp', fn () => [
             // Whoever knows a webhook's URL can post to it.

@@ -21,6 +21,7 @@ use FoF\Webhooks\Audience;
 use FoF\Webhooks\Deliveries;
 use FoF\Webhooks\Listener\TriggerListener;
 use FoF\Webhooks\Models\Webhook;
+use FoF\Webhooks\Snapshots\DeletedUser;
 use FoF\Webhooks\Snapshots\EventSnapshot;
 use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Str;
@@ -112,8 +113,8 @@ class HandleEvent extends AbstractJob
         $action = resolve($class);
         $audience = resolve(Audience::class);
 
-        $event = $deliveries->event($this->event);
-        $audience->import($event, $this->audience);
+        $event = $deliveries->event($this->event, $webhook->asGuest());
+        $audience->import($webhook, $event, $this->audience);
 
         TriggerListener::debug("{$this->name}: webhook $webhook->id --> handling with $class");
 
@@ -125,7 +126,7 @@ class HandleEvent extends AbstractJob
             return;
         }
 
-        if ($webhook->asGuest() && $response->author && !$audience->includesAuthor($response->author)) {
+        if ($response->author && (DeletedUser::isNameless($response->author) || !$audience->includesAuthor($webhook, $response->author))) {
             $response->setAuthor(null);
         }
 
@@ -180,6 +181,7 @@ class HandleEvent extends AbstractJob
             \Opis\Closure\init(null, true);
             $event = new EventSnapshot(\Opis\Closure\unserialize($event));
             $event->occurredAt = null;
+            $event->marksErasure = false;
         }
 
         $this->name = $values['name'];

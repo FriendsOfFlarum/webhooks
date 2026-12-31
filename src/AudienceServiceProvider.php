@@ -29,6 +29,7 @@ class AudienceServiceProvider extends AbstractServiceProvider
     {
         $this->container->singleton(Audience::class);
         $this->container->singleton(Deliveries::class);
+        $this->container->singleton(Erasures::class);
         $this->container->singleton(Payload::ADDITIONS, fn () => []);
     }
 

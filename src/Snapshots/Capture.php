@@ -19,6 +19,7 @@ use Flarum\Group\Group;
 use Flarum\Post\Post;
 use Flarum\User\Guest;
 use Flarum\User\User;
+use FoF\Webhooks\Erasures;
 use FoF\Webhooks\Helpers\Text;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -134,7 +135,7 @@ class Capture
 
         $this->captured[$model] = $snapshot = new ModelSnapshot($model::class, is_string($keyName) ? $model->getKey() : null, $model->exists);
 
-        if ($model instanceof Guest) {
+        if ($model instanceof Guest || ($model instanceof User && resolve(Erasures::class)->includes($model))) {
             return $snapshot;
         }
 

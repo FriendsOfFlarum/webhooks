@@ -58,7 +58,7 @@ class TriggerListener
                 return;
             }
 
-            $answers = $this->audience->export($event);
+            $answers = $this->audience->export($event, $webhooks);
 
             // Actions of other extensions decide for themselves which webhooks an event is for.
             if ($answers && str_starts_with(self::$listeners[$name], 'FoF\\Webhooks\\Actions\\')) {

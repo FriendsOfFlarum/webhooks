@@ -12,7 +12,7 @@
 namespace FoF\Webhooks\Helpers;
 
 use Flarum\Post\CommentPost;
-use Flarum\User\Guest;
+use FoF\Webhooks\Audience;
 use FoF\Webhooks\Models\Webhook;
 use Html2Text\Html2Text;
 
@@ -52,12 +52,12 @@ class Post
             return $post->content;
         }
 
-        $viewer = $webhook->asGuest() ? new Guest() : null;
+        $viewer = resolve(Audience::class)->viewer($webhook->asGuest());
 
         if ($webhook->use_plain_text) {
-            $content = (new Html2Text($viewer ? $post->formatContentFor($viewer) : $post->formatContent(), ['width' => 0]))->getText();
+            $content = (new Html2Text($post->formatContentFor($viewer), ['width' => 0]))->getText();
         } else {
-            $content = $viewer ? $post->getContentFor($viewer) : $post->content;
+            $content = $post->getContentFor($viewer);
         }
 
         $maxLength = $webhook->max_post_content_length;

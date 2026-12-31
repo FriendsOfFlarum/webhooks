@@ -32,6 +32,7 @@ use FoF\Webhooks\Helpers\Text;
 use FoF\Webhooks\Models\Webhook;
 use FoF\Webhooks\Response;
 use FoF\Webhooks\Snapshots\Capture;
+use FoF\Webhooks\Snapshots\DeletedUser;
 use Illuminate\Contracts\Container\Container;
 use Psr\Log\LoggerInterface;
 use stdClass;
@@ -67,9 +68,6 @@ class Payload
         GroupEvent\Renamed::class       => 'group.renamed',
         GroupEvent\Deleted::class       => 'group.deleted',
     ];
-
-    /** @var array<int, ?User> */
-    protected array $users = [];
 
     public function __construct(
         protected Audience $audience,
@@ -201,15 +199,13 @@ class Payload
      */
     protected function user(Response $response, User $user): array
     {
-        // In a queued job it has the name of the time of the event, which guests may no longer see, and links don't work with.
-        $current = $this->users[$user->id] ??= User::query()->find($user->id);
-        $user = $current ?? $user;
+        $isNameless = DeletedUser::isNameless($user);
 
         return [
             'id'           => $user->id,
-            'username'     => $user->username,
-            'display_name' => $user->display_name,
-            'url'          => $current ? $response->userUrl($current) : null,
+            'username'     => $isNameless ? null : $user->username,
+            'display_name' => $isNameless ? null : $user->display_name,
+            'url'          => $response->userUrl($user),
         ];
     }
 

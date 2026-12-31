@@ -27,6 +27,8 @@ use FoF\Webhooks\Models\Webhook;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
+use Psr\Log\LoggerInterface;
+use Throwable;
 use WeakMap;
 
 /**
@@ -36,7 +38,7 @@ use WeakMap;
  * For a deletion they are taken just before it, as the subject's row, posts and
  * tags can no longer be queried afterwards.
  *
- * @phpstan-type Answers array{guests: bool, tags: int[]}
+ * @phpstan-type Answers array{guests: bool, admins: bool, tags: int[]}
  */
 class Audience
 {
@@ -56,11 +58,13 @@ class Audience
     protected WeakMap $tags;
 
     /**
-     * @var WeakMap<Discussion, string[]> The old titles guests can see.
+     * @var WeakMap<Discussion, array<array{string, ?int}>> The old titles guests can see, and the IDs of who changed them.
      */
     protected WeakMap $oldTitles;
 
-    public function __construct(protected ExtensionManager $extensions)
+    protected ?Group $admins = null;
+
+    public function __construct(protected ExtensionManager $extensions, protected LoggerInterface $log)
     {
         $this->answers = new WeakMap();
         $this->unannounced = new WeakMap();
@@ -70,7 +74,7 @@ class Audience
 
     public function includes(Webhook $webhook, Discussion|Post|User|Group $subject): bool
     {
-        return $this->matches($webhook, $subject, $this->answers[$subject] ?? $this->ask($subject));
+        return $this->matches($webhook, $subject, $this->answers[$subject] ?? $this->ask($subject, [$this->key($webhook)]));
     }
 
     /**
@@ -91,15 +95,16 @@ class Audience
      */
     protected function matches(Webhook $webhook, Discussion|Post|User|Group $subject, array $answers): bool
     {
-        if ($webhook->asGuest() && !$answers['guests']) {
+        if (!$answers[$this->key($webhook)]) {
             return false;
         }
 
-        if (!($subject instanceof Discussion || $subject instanceof Post) || empty($webhook->tag_id) || !$this->extensions->isEnabled('flarum-tags')) {
+        if (!($subject instanceof Discussion || $subject instanceof Post) || empty($webhook->tag_id)) {
             return true;
         }
 
-        return (bool) array_intersect($webhook->tag_id, $answers['tags']);
+        // While the extension is disabled, nobody can tell which tags a discussion should have.
+        return $this->extensions->isEnabled('flarum-tags') && array_intersect($webhook->tag_id, $answers['tags']);
     }
 
     /**
@@ -139,7 +144,7 @@ class Audience
             return [];
         }
 
-        $audience = $webhook->asGuest() ? 'guests' : 'admins';
+        $audience = $this->key($webhook);
         $tags = $this->tags[$subject] ?? [];
         $tags[$audience] ??= $this->findTags($this->answers[$subject]['tags'] ?? $this->tagIds($subject), $webhook->asGuest());
         // On the sync queue, jobs for several webhooks share the event.
@@ -171,23 +176,42 @@ class Audience
 
         return Tag::query()
             ->whereKey($ids)
-            ->when($forGuests, fn ($query) => $query->whereVisibleTo(new Guest()))
+            ->whereVisibleTo($this->viewer($forGuests))
             ->orderBy('id')
             ->get(['id', 'name', 'slug'])
             ->mapWithKeys(fn (Tag $tag) => [$tag->id => ['name' => $tag->name, 'slug' => $tag->slug]])
             ->all();
     }
 
-    public function isVisibleToGuests(Discussion|Post|User|Group $subject): bool
+    /**
+     * Whose view decides what a webhook gets. For admins that is what any of them can see by being one, not what a
+     * particular admin was let into, such as a private discussion with them.
+     */
+    public function viewer(bool $asGuest): User
     {
-        if (!$subject->newQuery()->whereVisibleTo(new Guest())->whereKey($subject->getKey())->exists()) {
+        if ($asGuest) {
+            return new Guest();
+        }
+
+        $admin = new User();
+        // An ID nobody has: extensions compare it with those of authors, which can be null, and of members.
+        $admin->setRawAttributes(['id' => 0, 'username' => '', 'is_email_confirmed' => true]);
+        $this->admins ??= Group::query()->findOrFail(Group::ADMINISTRATOR_ID);
+        $admin->setRelation('groups', new Collection([$this->admins]));
+
+        return $admin;
+    }
+
+    protected function isVisibleTo(User $viewer, Discussion|Post|User|Group $subject): bool
+    {
+        if (!$subject->newQuery()->whereVisibleTo($viewer)->whereKey($subject->getKey())->exists()) {
             return false;
         }
 
         if ($subject instanceof Discussion) {
             $firstPost = $subject->firstPost()->first(['id', 'type']) ?? $subject->posts()->where('number', 1)->first(['id', 'type']);
 
-            return !$firstPost instanceof Post || $this->isVisibleToGuests($firstPost);
+            return !$firstPost instanceof Post || $this->isVisibleTo($viewer, $firstPost);
         }
 
         return true;
@@ -202,7 +226,7 @@ class Audience
             return null;
         }
 
-        return $discussion->firstPost()->where('discussion_id', $discussion->id)->when($webhook->asGuest(), fn ($query) => $query->whereVisibleTo(new Guest()))->value('id');
+        return $discussion->firstPost()->where('discussion_id', $discussion->id)->whereVisibleTo($this->viewer($webhook->asGuest()))->value('id');
     }
 
     /**
@@ -214,24 +238,43 @@ class Audience
             return true;
         }
 
-        $this->oldTitles[$discussion] ??= $discussion->posts()
-            ->where('type', DiscussionRenamedPost::$type)
-            ->whereVisibleTo(new Guest())
-            ->get()
-            ->map(fn (Post $post) => $post->content[0])
-            ->all();
-
-        return in_array($title, $this->oldTitles[$discussion], true);
+        return in_array($title, array_column($this->oldTitles($discussion), 0), true);
     }
 
     /**
-     * Guests' webhooks don't name an author whom guests can't see.
+     * Someone else can have changed the same title, at another time.
      */
-    public function includesAuthor(User $author): bool
+    public function canSeeWhoRenamed(Webhook $webhook, Discussion $discussion, string $title, ?User $actor): bool
     {
-        $this->answers[$author] ??= $this->ask($author);
+        return !$webhook->asGuest() || in_array([$title, $actor?->id], $this->oldTitles($discussion), true);
+    }
 
-        return $this->answers[$author]['guests'];
+    /**
+     * @return array<array{string, ?int}>
+     */
+    protected function oldTitles(Discussion $discussion): array
+    {
+        return $this->oldTitles[$discussion] ??= $discussion->posts()
+            ->where('type', DiscussionRenamedPost::$type)
+            ->whereVisibleTo(new Guest())
+            ->get()
+            ->map(fn (Post $post) => [$post->content[0], $post->user_id])
+            ->all();
+    }
+
+    /**
+     * Webhooks don't name an author whom their audience can't see. Admins are still told who wrote something if the
+     * account was deleted.
+     */
+    public function includesAuthor(Webhook $webhook, User $author): bool
+    {
+        $this->answers[$author] ??= $this->answer(
+            $webhook,
+            $author->isGuest() || $this->isVisibleTo($this->viewer($webhook->asGuest()), $author) || (!$webhook->asGuest() && !$this->isStored($author)),
+            []
+        );
+
+        return $this->answers[$author][$this->key($webhook)];
     }
 
     public function remember(Discussion|Post|User|Group $subject): void
@@ -240,17 +283,29 @@ class Audience
             return;
         }
 
-        if ($this->mayAnnounceDeletion($subject)) {
-            $this->answers[$subject] = $this->ask($subject);
-        } else {
+        $audiences = $this->audiencesOfDeletion($subject);
+
+        if (!$audiences) {
             $this->unannounced[$subject] = true;
+
+            return;
+        }
+
+        try {
+            $this->answers[$subject] = $this->ask($subject, $audiences);
+        } catch (Throwable $e) {
+            // What another extension adds to the query mustn't stop the deletion.
+            $this->log->error("[fof/webhooks] Can't tell who could see what is deleted, so no webhook is told: $e");
+            $this->answers[$subject] = ['guests' => false, 'admins' => false, 'tags' => []];
         }
     }
 
     /**
-     * Whether a webhook is subscribed to the deletion, or to an event of another extension, which may be about it.
+     * Those of the webhooks subscribed to the deletion, or to an event of another extension, which may be about it.
+     *
+     * @return string[]
      */
-    protected function mayAnnounceDeletion(Discussion|Post|User|Group $subject): bool
+    protected function audiencesOfDeletion(Discussion|Post|User|Group $subject): array
     {
         $deleted = match (true) {
             $subject instanceof Discussion => DiscussionDeleted::class,
@@ -259,21 +314,29 @@ class Audience
             $subject instanceof Group      => GroupDeleted::class,
         };
 
-        foreach (Webhook::query()->get(['service', 'url', 'events']) as $webhook) {
-            foreach ($webhook->isValid() ? $webhook->getEvents() : [] as $event) {
-                if ($event === $deleted || !preg_match('/^Flarum\\\\(Discussion|Post|User|Group|Approval)\\\\Event\\\\/', $event)) {
-                    return true;
-                }
-            }
-        }
+        $mayAnnounce = fn (string $event) => $event === $deleted || !preg_match('/^Flarum\\\\(Discussion|Post|User|Group|Approval)\\\\Event\\\\/', $event);
 
-        return false;
+        return $this->audiences(Webhook::query()->get(['service', 'url', 'events', 'group_id'])->filter(
+            fn (Webhook $webhook) => $webhook->isValid() && array_filter($webhook->getEvents(), $mayAnnounce)
+        )->load('group'));
     }
 
     /**
+     * @param Collection<int, Webhook> $webhooks
+     *
+     * @return string[]
+     */
+    protected function audiences(Collection $webhooks): array
+    {
+        return array_unique($webhooks->map($this->key(...))->all());
+    }
+
+    /**
+     * @param Collection<int, Webhook> $webhooks The ones that may be told, whose audiences are asked.
+     *
      * @return Answers|null
      */
-    public function export(object $event): ?array
+    public function export(object $event, Collection $webhooks): ?array
     {
         $subject = $this->subject($event);
 
@@ -281,39 +344,93 @@ class Audience
             return null;
         }
 
-        return $subject->exists ? $this->ask($subject) : $this->answers[$subject] ?? null;
+        return $subject->exists ? $this->ask($subject, $this->audiences($webhooks)) : $this->answers[$subject] ?? null;
     }
 
     /**
-     * @param Answers|null $answers
+     * @param array{guests: bool, admins?: bool, tags: int[]}|null $answers
      */
-    public function import(object $event, ?array $answers): void
+    public function import(Webhook $webhook, object $event, ?array $answers): void
     {
         $subject = $this->subject($event);
 
-        // On the sync queue, jobs for several webhooks share the event.
+        // On the sync queue, jobs for several webhooks with the same audience share the event.
         if (!$subject || isset($this->answers[$subject])) {
             return;
         }
 
-        // Jobs queued by older versions don't say what guests could see at the time.
+        // Jobs queued by older versions don't say what guests, or admins, could see at the time.
         $answers ??= ['guests' => false, 'tags' => $this->tagIds($subject)];
-        $answers['guests'] = $answers['guests'] && !$this->isHiddenSince($subject);
-        $answers['tags'] = $this->remainingTagIds($subject, $answers['tags']);
 
-        $this->answers[$subject] = $answers;
+        $this->answers[$subject] = $this->answer(
+            $webhook,
+            ($answers[$this->key($webhook)] ?? $this->isKnownNotToBePrivate($subject)) && $this->isStillVisibleTo($this->viewer($webhook->asGuest()), $subject),
+            $this->remainingTagIds($subject, $answers['tags'])
+        );
     }
 
-    protected function isHiddenSince(Discussion|Post|User|Group $subject): bool
+    /**
+     * For the audience of one webhook. The other one isn't asked, so it's told nothing.
+     *
+     * @param int[] $tags
+     *
+     * @return Answers
+     */
+    protected function answer(Webhook $webhook, bool $isVisible, array $tags): array
+    {
+        return [
+            'guests' => $webhook->asGuest() && $isVisible,
+            'admins' => !$webhook->asGuest() && $isVisible,
+            'tags'   => $tags,
+        ];
+    }
+
+    protected function key(Webhook $webhook): string
+    {
+        return $webhook->asGuest() ? 'guests' : 'admins';
+    }
+
+    protected function isStillVisibleTo(User $viewer, Discussion|Post|User|Group $subject): bool
     {
         if ($subject->exists) {
-            return !$this->isVisibleToGuests($subject);
+            if ($this->isVisibleTo($viewer, $subject)) {
+                return true;
+            }
+
+            // Unlike guests, admins are still told about what was deleted since.
+            if ($viewer->isGuest() || $this->isStored($subject)) {
+                return false;
+            }
         }
 
         // The discussion of a deleted post is named too. It may be gone as well: core deletes it along with its last post.
-        $discussion = $subject instanceof Post ? $subject->discussion()->first() : null;
+        $discussion = $subject instanceof Post ? $subject->discussion()->withoutGlobalScopes()->first() : null;
 
-        return $discussion && !$discussion->newQuery()->whereVisibleTo(new Guest())->whereKey($discussion->getKey())->exists();
+        return !$discussion || $discussion->newQuery()->whereVisibleTo($viewer)->whereKey($discussion->getKey())->exists();
+    }
+
+    /**
+     * Of what still exists, the visibility can be looked up. Of what was deleted, only the attributes it had are left.
+     */
+    protected function isKnownNotToBePrivate(Discussion|Post|User|Group $subject): bool
+    {
+        if ($subject instanceof User || $subject instanceof Group || $this->isStored($subject)) {
+            return true;
+        }
+
+        if ($subject->getAttributes()['is_private'] ?? true) {
+            return false;
+        }
+
+        return $subject instanceof Discussion || ($subject->discussion && $this->isKnownNotToBePrivate($subject->discussion));
+    }
+
+    /**
+     * Without scopes such as core's, which leaves out posts of a type whose extension is disabled.
+     */
+    protected function isStored(Discussion|Post|User|Group $subject): bool
+    {
+        return $subject->newQueryWithoutScopes()->whereKey($subject->getKey())->exists();
     }
 
     /**
@@ -334,7 +451,7 @@ class Audience
         $discussion = $subject instanceof Post ? $subject->discussion : $subject;
 
         // The tags of a deleted discussion are gone too.
-        return $discussion && $discussion->newQuery()->whereKey($discussion->getKey())->exists()
+        return $discussion && $this->isStored($discussion)
             ? array_values(array_intersect($tagIds, $current))
             : $tagIds;
     }
@@ -349,12 +466,15 @@ class Audience
     }
 
     /**
+     * @param string[] $audiences The others are told nothing.
+     *
      * @return Answers
      */
-    protected function ask(Discussion|Post|User|Group $subject): array
+    protected function ask(Discussion|Post|User|Group $subject, array $audiences): array
     {
         return [
-            'guests' => $this->isVisibleToGuests($subject),
+            'guests' => in_array('guests', $audiences, true) && $this->isVisibleTo($this->viewer(true), $subject),
+            'admins' => in_array('admins', $audiences, true) && $this->isVisibleTo($this->viewer(false), $subject),
             'tags'   => $this->tagIds($subject),
         ];
     }

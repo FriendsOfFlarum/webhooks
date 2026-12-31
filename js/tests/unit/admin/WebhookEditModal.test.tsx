@@ -528,10 +528,28 @@ describe('tags', () => {
     expect(edit({ tagId: ['5'] }).modal.textContent).toContain('modal.include_tags_label');
     unmount();
     (flarum.extensions as any) = {};
-    const { modal } = edit({ tagId: ['5'] });
+    const { modal } = edit({ tagId: [] });
 
     expect(modal.querySelector('.WebhookEditModal-tags')).toBeNull();
     expect(modal.textContent).not.toContain('modal.include_tags_label');
+  });
+
+  test('can only be removed without the Tags extension', async () => {
+    flarum.extensions = {};
+    const { modal } = edit({ tagId: ['5'] });
+    const toggle = () => modal.querySelector<HTMLButtonElement>('.WebhookEditModal-tags button')!;
+
+    expect(modal.textContent).toContain('modal.tags_disabled_help');
+    expect(modal.querySelector('.WebhookEditModal-tags')!.textContent).toContain('webhooks.tags_text');
+
+    click(toggle());
+    expect(modal.querySelector('.WebhookEditModal-tags')!.textContent).toContain('webhooks.any_tag_text');
+    click(toggle());
+    expect(button(modal).disabled).toBe(true);
+    click(toggle());
+    await submit(modal);
+
+    expect(sent()).toEqual([{ tagId: [] }]);
   });
 });
 

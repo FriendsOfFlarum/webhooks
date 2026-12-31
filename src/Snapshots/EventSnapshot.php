@@ -25,6 +25,9 @@ class EventSnapshot
     /** A Unix time. Null for what earlier versions queued. */
     public ?int $occurredAt = null;
 
+    /** Whether it leaves out who was erased. What earlier versions queued doesn't. */
+    public bool $marksErasure = false;
+
     protected mixed $event;
 
     /** @var ModelSnapshot[] */
@@ -34,13 +37,14 @@ class EventSnapshot
     {
         $this->id = (string) Str::uuid();
         $this->occurredAt = Carbon::now()->getTimestamp();
+        $this->marksErasure = true;
         $capture = new Capture();
         $this->event = $capture->value($event);
         $this->reloaded = $capture->reloaded();
     }
 
-    public function restore(): object
+    public function restore(bool $currentNames = false): object
     {
-        return (new Restore($this->reloaded))->value($this->event);
+        return (new Restore($this->reloaded, $currentNames, $this->marksErasure))->value($this->event);
     }
 }

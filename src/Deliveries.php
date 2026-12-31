@@ -27,7 +27,7 @@ class Deliveries
     /**
      * Set only while the sync queue runs the jobs of an event, so that they don't each load it.
      *
-     * @var array<string, array{webhooks: Collection<int, Webhook>, event: ?object}>
+     * @var array<string, array{webhooks: Collection<int, Webhook>, events: array<int, object>}>
      */
     protected array $shared = [];
 
@@ -54,7 +54,7 @@ class Deliveries
         $jobs = $webhooks->map(fn (Webhook $webhook) => new HandleEvent($name, $event, $audience, (int) $webhook->id));
 
         (new Webhook())->getConnection()->afterCommit(function () use ($jobs, $event, $webhooks): void {
-            $this->shared[$event->id] = ['webhooks' => $webhooks, 'event' => null];
+            $this->shared[$event->id] = ['webhooks' => $webhooks, 'events' => []];
 
             try {
                 foreach ($jobs as $job) {
@@ -73,11 +73,11 @@ class Deliveries
             : Webhook::query()->with('group')->find($id);
     }
 
-    public function event(EventSnapshot $event): object
+    public function event(EventSnapshot $event, bool $forGuests): object
     {
         return isset($this->shared[$event->id])
-            ? $this->shared[$event->id]['event'] ??= $event->restore()
-            : $event->restore();
+            ? $this->shared[$event->id]['events'][(int) $forGuests] ??= $event->restore($forGuests)
+            : $event->restore($forGuests);
     }
 
     public function logFailure(string $name, Throwable $e, ?Webhook $webhook = null): void
