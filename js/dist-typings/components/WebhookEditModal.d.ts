@@ -75,6 +75,12 @@ export default class WebhookEditModal extends FormModal<WebhookEditModalAttrs> {
     toggleEvents(classNames: string[], enabled: boolean): void;
     filterFields(): ItemList<Mithril.Children>;
     tagsField(): Mithril.Children;
+    chooseTagsButton(): Mithril.Children;
+    /**
+     * Without the Tags extension there are no tags to choose from, only the stored restriction to remove.
+     */
+    anyTagButton(): Mithril.Children;
+    toggleRemovingTags(): void;
     deletedTagsNotice(ids: string[]): Mithril.Children;
     removeTags(ids: string[]): void;
     chooseTags(): Promise<void>;
