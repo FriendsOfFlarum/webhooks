@@ -128,8 +128,8 @@ class Payload
                 'post'       => $this->openingPost($webhook, $subject, $discussion['first_post_id']),
             ],
             $subject instanceof Discussion => ['discussion' => $this->discussion($webhook, $event, $subject)],
-            $subject instanceof User => ['user' => $this->user($response, $subject)],
-            default                  => ['group' => $this->group($subject)],
+            $subject instanceof User       => ['user' => $this->user($response, $subject)],
+            default                        => ['group' => $this->group($subject)],
         } + $this->previous($webhook, $event);
     }
 

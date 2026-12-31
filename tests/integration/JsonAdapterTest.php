@@ -128,12 +128,12 @@ class JsonAdapterTest extends DeliveryTestCase
             'discussion.restored' => [
                 ['PATCH', '/discussions/3', 'discussions', ['isHidden' => false]],
                 ['discussion' => self::topic(['id' => 3, 'title' => 'Hidden topic', 'slug' => '3-discussion-3', 'url' => self::FORUM.'/d/3-discussion-3', 'first_post_id' => 31]), 'actor' => self::ADMIN],
-                ['actor' => null],
+                ['actor'      => null],
             ],
             'discussion.deleted' => [
                 ['DELETE', '/discussions/1'],
                 ['discussion' => self::topic(['slug' => null, 'url' => null, 'first_post_id' => null]), 'actor' => self::ADMIN],
-                ['actor' => null],
+                ['actor'      => null],
             ],
             'post.posted' => [
                 ['POST', '/posts', 'posts', ['content' => 'A reply'], $ofPublic],
@@ -153,17 +153,17 @@ class JsonAdapterTest extends DeliveryTestCase
             'post.restored' => [
                 ['PATCH', '/posts/14', 'posts', ['isHidden' => false]],
                 ['discussion' => self::topic(), 'post' => self::reply(['id' => 14, 'number' => 4, 'url' => self::FORUM.'/d/1-discussion-1/4', 'content' => 'Content of post 4 in 1']), 'actor' => self::ADMIN],
-                ['actor' => null],
+                ['actor'      => null],
             ],
             'post.deleted' => [
                 ['DELETE', '/posts/12'],
                 ['discussion' => self::topic(), 'post' => self::reply(['url' => null]), 'actor' => self::ADMIN],
-                ['post' => self::reply(['url' => null, 'content' => null]), 'actor' => null],
+                ['post'       => self::reply(['url' => null, 'content' => null]), 'actor' => null],
             ],
             'post.deleted, not a comment' => [
                 ['DELETE', '/posts/13'],
                 ['discussion' => self::topic(), 'post' => self::reply(['id' => 13, 'number' => 3, 'type' => 'discussionRenamed', 'url' => null, 'content' => null]), 'actor' => self::ADMIN],
-                ['actor' => null],
+                ['actor'      => null],
             ],
             'post.approved' => [
                 ['PATCH', '/posts/41', 'posts', ['isApproved' => true]],
@@ -178,12 +178,12 @@ class JsonAdapterTest extends DeliveryTestCase
             ],
             'user.renamed' => [
                 ['PATCH', '/users/2', 'users', ['username' => 'renamed']],
-                ['user' => $renamed, 'previous' => ['username' => 'normal'], 'actor' => self::ADMIN],
+                ['user'     => $renamed, 'previous' => ['username' => 'normal'], 'actor' => self::ADMIN],
                 ['previous' => null, 'actor' => null],
             ],
             'user.deleted' => [
                 ['DELETE', '/users/2'],
-                ['user' => $gone, 'actor' => self::ADMIN],
+                ['user'  => $gone, 'actor' => self::ADMIN],
                 ['actor' => null],
             ],
             'group.created' => [
@@ -193,7 +193,7 @@ class JsonAdapterTest extends DeliveryTestCase
             ],
             'group.renamed' => [
                 ['PATCH', '/groups/10', 'groups', ['nameSingular' => 'Closed', 'namePlural' => 'Closeds']],
-                ['group' => ['id' => 10, 'name_singular' => 'Closed', 'name_plural' => 'Closeds'], 'previous' => ['name_singular' => 'Open', 'name_plural' => 'Opens'], 'actor' => self::ADMIN],
+                ['group'    => ['id' => 10, 'name_singular' => 'Closed', 'name_plural' => 'Closeds'], 'previous' => ['name_singular' => 'Open', 'name_plural' => 'Opens'], 'actor' => self::ADMIN],
                 ['previous' => null, 'actor' => null],
             ],
             'group.deleted' => [
