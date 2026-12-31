@@ -543,7 +543,7 @@ class MessageTest extends DeliveryTestCase
     }
 
     #[Test]
-    public function many_webhooks_look_up_the_tags_once(): void
+    public function many_webhooks_look_up_the_tags_and_old_titles_once(): void
     {
         for ($i = 0; $i < 6; $i++) {
             $this->webhook("hook$i", Group::GUEST_ID, ['include_tags' => 1, 'tag_id' => '["1"]']);
@@ -556,7 +556,9 @@ class MessageTest extends DeliveryTestCase
         $this->dispatch($event);
 
         $this->assertCount(6, $this->requests);
-        $this->assertCount(1, preg_grep('/^select .*name.* from .\w*tags. /', array_column($this->database()->getQueryLog(), 'query')));
+        $queries = array_column($this->database()->getQueryLog(), 'query');
+        $this->assertCount(1, preg_grep('/^select .*name.* from .\w*tags. /', $queries));
+        $this->assertCount(1, preg_grep('/^select \* from .\w*posts. where .*?.type. = \?/', $queries));
     }
 
     public static function events(): array

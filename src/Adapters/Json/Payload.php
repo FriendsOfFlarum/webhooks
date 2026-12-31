@@ -141,7 +141,7 @@ class Payload
     protected function previous(Webhook $webhook, object $event): array
     {
         return match (true) {
-            $event instanceof DiscussionEvent\Renamed => ['previous' => $webhook->asGuest() && !$this->audience->canSeeOldTitle($event->discussion, $event->oldTitle) ? null : ['title' => $event->oldTitle]],
+            $event instanceof DiscussionEvent\Renamed => ['previous' => $this->audience->canSeeOldTitle($webhook, $event->discussion, $event->oldTitle) ? ['title' => $event->oldTitle] : null],
             $event instanceof UserEvent\Renamed       => ['previous' => $webhook->asGuest() ? null : ['username' => $event->oldUsername]],
             $event instanceof GroupEvent\Renamed      => ['previous' => $webhook->asGuest() ? null : ['name_singular' => $event->oldNameSingular, 'name_plural' => $event->oldNamePlural]],
             default                                   => [],

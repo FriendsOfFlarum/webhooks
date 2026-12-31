@@ -55,11 +55,17 @@ class Audience
      */
     protected WeakMap $tags;
 
+    /**
+     * @var WeakMap<Discussion, string[]> The old titles guests can see.
+     */
+    protected WeakMap $oldTitles;
+
     public function __construct(protected ExtensionManager $extensions)
     {
         $this->answers = new WeakMap();
         $this->unannounced = new WeakMap();
         $this->tags = new WeakMap();
+        $this->oldTitles = new WeakMap();
     }
 
     public function includes(Webhook $webhook, Discussion|Post|User|Group $subject): bool
@@ -200,16 +206,22 @@ class Audience
     }
 
     /**
-     * Not if it was changed while the discussion was hidden, for example, or if a later change replaced it in the post
-     * about the renaming.
+     * Guests can't if the post about the renaming is hidden from them, or if a later change was merged into it.
      */
-    public function canSeeOldTitle(Discussion $discussion, string $title): bool
+    public function canSeeOldTitle(Webhook $webhook, Discussion $discussion, string $title): bool
     {
-        return $discussion->posts()
+        if (!$webhook->asGuest()) {
+            return true;
+        }
+
+        $this->oldTitles[$discussion] ??= $discussion->posts()
             ->where('type', DiscussionRenamedPost::$type)
             ->whereVisibleTo(new Guest())
             ->get()
-            ->contains(fn (Post $post) => $post->content[0] === $title);
+            ->map(fn (Post $post) => $post->content[0])
+            ->all();
+
+        return in_array($title, $this->oldTitles[$discussion], true);
     }
 
     /**
