@@ -2972,10 +2972,10 @@ flarum-tsconfig@^2.0.0:
     "@types/throttle-debounce" "^2.1.0"
     dayjs "^1.10.4"
 
-flarum-webpack-config@^3.1.0, flarum-webpack-config@^3.1.3:
-  version "3.1.3"
-  resolved "https://registry.yarnpkg.com/flarum-webpack-config/-/flarum-webpack-config-3.1.3.tgz#00ab808a77020cec7c9be98672219ab5cb066fdc"
-  integrity sha512-THyiwI90aUKIsyjUsSjCdJdX8LxtiGIsHqASxWydD8uqQ4I1pllD66v/EOxsxH4HmyJGuSzxbGlZUGlXrHORxA==
+flarum-webpack-config@^3.1.0, flarum-webpack-config@^3.1.4:
+  version "3.1.4"
+  resolved "https://registry.yarnpkg.com/flarum-webpack-config/-/flarum-webpack-config-3.1.4.tgz#541ba1e19bd35e2190ef616396c4b1cca5d963cd"
+  integrity sha512-tQANzlQalgbctoK6k3ycz9U2xE0Gxd2MqkNht3Yfz9TRrEeOtCPfKe/pTLdFc901Ur51gWhC7tm2XnIHS9rpOA==
   dependencies:
     "@babel/core" "^7.29.6"
     "@babel/plugin-transform-react-jsx" "^7.28.6"
