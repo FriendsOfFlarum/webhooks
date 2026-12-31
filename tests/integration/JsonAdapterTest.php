@@ -644,7 +644,8 @@ class JsonAdapterTest extends DeliveryTestCase
         $this->useDatabaseQueue();
         $this->both();
 
-        // The forum merges these into one post, from the first title to the last.
+        // The forum merges the renames into one post, from the first title to the last, if no other post is as recent.
+        $this->database()->table('posts')->update(['created_at' => '2025-01-02 03:04:05']);
         $this->api('PATCH', '/discussions/1', 'discussions', ['title' => 'Mistake']);
         $this->api('PATCH', '/discussions/1', 'discussions', ['title' => 'Better topic']);
         $this->work();
