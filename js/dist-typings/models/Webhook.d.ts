@@ -11,6 +11,8 @@ export default class Webhook extends Model {
     extraText: () => string | null;
     name: () => string | null;
     isValid: () => boolean;
+    /** Whether the URL is one its service gives out. Messages are sent to others too. */
+    hasExpectedUrl: () => boolean;
     usePlainText: () => boolean;
     maxPostContentLength: () => number | null;
     includeTags: () => boolean;
