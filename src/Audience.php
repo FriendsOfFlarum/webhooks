@@ -215,7 +215,7 @@ class Audience
      * Not if the audience can't see one of the tags, before or after the change: leaving it out would still show that
      * there is one, for example where every discussion needs a tag.
      *
-     * @param int[]                                        $newIds
+     * @param int[]                                         $newIds
      * @param array<int, array{name: string, slug: string}> $new
      */
     protected function canSeeTagChange(string $audience, DiscussionWasTagged $event, array $newIds, array $new): bool

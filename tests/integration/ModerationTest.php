@@ -264,10 +264,10 @@ class ModerationTest extends DeliveryTestCase
         $this->assertCount(2, $this->jobs());
 
         match (true) {
-            $tags === []      => $this->database()->table('discussions')->where('id', 1)->delete(),
-            is_array($tags)   => $this->setTags(1, $tags),
+            $tags === []       => $this->database()->table('discussions')->where('id', 1)->delete(),
+            is_array($tags)    => $this->setTags(1, $tags),
             (bool) $attributes => $this->database()->table('tags')->where('id', $tags)->update($attributes),
-            default           => Tag::query()->findOrFail($tags)->delete(),
+            default            => Tag::query()->findOrFail($tags)->delete(),
         };
 
         $this->assertSame([$admin], array_column($this->messages('admin'), 0));
