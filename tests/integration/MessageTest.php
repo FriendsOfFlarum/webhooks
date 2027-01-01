@@ -782,6 +782,28 @@ class MessageTest extends DeliveryTestCase
         $this->assertFalse($data[0]['attributes']['isValid']);
     }
 
+    public static function discordUrls(): array
+    {
+        return [
+            'its own'            => ['https://discord.com/api/webhooks/123/token', true],
+            'compatible service' => ['http://chat.local:8065/hooks/x', false],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('discordUrls')]
+    public function discord_webhooks_can_have_the_url_of_another_service(string $url, bool $expected): void
+    {
+        $this->webhook('hook', Group::ADMINISTRATOR_ID, ['service' => 'discord', 'url' => $url]);
+
+        $this->posted('Hello');
+
+        $this->assertCount(1, $this->requests);
+        $this->assertSame('Hello', $this->message()['embeds'][0]['description']);
+        $attributes = json_decode((string) $this->apiResponse('GET', '/fof-webhooks')->getBody(), true)['data'][0]['attributes'];
+        $this->assertSame([true, $expected], [$attributes['isValid'], $attributes['hasExpectedUrl']]);
+    }
+
     public static function discussionEvents(): array
     {
         return [

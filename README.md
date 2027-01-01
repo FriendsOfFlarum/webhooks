@@ -44,6 +44,8 @@ Messages to Discord, Slack and Microsoft Teams can include usernames, display na
 4. Customize the name (can be overridden by extension settings).
 5. Copy the generated **Webhook URL**.
 
+Other services that accept Discord's format work too, at any `http://` or `https://` address. The admin panel shows a warning with such a webhook, in case the URL is a mistake.
+
 #### Slack
 
 Refer to the official Slack documentation for more info: https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/
@@ -388,6 +390,7 @@ Other extensions can add events and services with `FoF\Webhooks\Extend\FoFWebhoo
   - Hidden attributes, and those named like an email address, IP address, password, token or secret, are always left out.
 - An event's own properties are stored in the queue. Don't put private data in them.
 - An adapter should send with `$this->request()`, which turns any status other than 2xx into an exception. `$this->client` has the timeouts too, also the shorter ones for the `sync` queue. `$response->deliveryId` identifies the delivery and is the same for each retry.
+- An adapter whose `isValidURL()` also accepts URLs of other services than its own can return `false` for those from `isExpectedURL()`: messages are sent, and the admin panel shows a warning.
 - A message has the time of the event, at each retry too, unless the action sets another one with `setTimestamp()`. `$response->timestamp` is in ISO 8601 format.
 - `$response->getTags()` has the names of the webhook's tags that the discussion has, or had when it was deleted, and that the webhook's audience can see.
 - For **JSON (generic)** webhooks, an event has the name its action sets with `$response->setEventName('shop.sold')`. Start it with the name of your extension. Without one, it's the event's PHP class, for example `Acme\Shop\Event\Sold`. The payload has a `message` object with the `title`, `url` and `text` (each can be null) the action set, and the `actor` is its author. Like the messages for other services, it's sent as the action wrote it: the action decides what guests' webhooks get, and leaves out personal data.

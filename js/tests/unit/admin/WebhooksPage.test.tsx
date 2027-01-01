@@ -210,6 +210,7 @@ describe('a webhook', () => {
     ['no events', { events: [] }, 'webhooks.no_events_text'],
     ['only events that are gone', { events: ['Gone\\Event\\Fired'] }, 'webhooks.unavailable_events_text'],
     ['settings its service refuses', { isValid: false }, 'errors.config_invalid'],
+    ["a URL that isn't its service's", { hasExpectedUrl: false }, 'webhooks.unexpected_url_text'],
     ['a service that is gone', { service: 'acme' }, 'errors.service_not_found'],
     ['a failed delivery', { error: 'Unknown' }, 'errors.delivery_failed'],
     ['a deleted tag', { tagId: ['404'] }, 'errors.tag_invalid'],
@@ -217,6 +218,15 @@ describe('a webhook', () => {
     webhooks = [webhookData('1', attributes)];
 
     expect(item(await open()).querySelector('.Alert')!.textContent).toContain(message);
+  });
+
+  test.each([
+    ['settings its service refuses', { isValid: false }],
+    ['a service that is gone', { service: 'acme' }],
+  ])("with %s doesn't say that messages are sent", async (_, attributes) => {
+    webhooks = [webhookData('1', { hasExpectedUrl: false, ...attributes })];
+
+    expect(item(await open()).textContent).not.toContain('webhooks.unexpected_url_text');
   });
 
   test('counts only the events it can send', async () => {

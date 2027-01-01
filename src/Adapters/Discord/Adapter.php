@@ -79,6 +79,12 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
      */
     public static function isValidURL(string $url): bool
     {
-        return preg_match('/^https:\/\/(?:\w+\.)?discord(?:app)?\.com\/api\/webhooks\/\d+?\/.+$/', $url);
+        // Other services accept Discord's format too, some of them on a local network.
+        return static::hasSchemeAndHost($url, 'http', 'https');
+    }
+
+    public static function isExpectedURL(string $url): bool
+    {
+        return (bool) preg_match('/^https:\/\/(?:\w+\.)?discord(?:app)?\.com\/api\/webhooks\/\d+?\/.+$/', $url);
     }
 }

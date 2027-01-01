@@ -68,6 +68,7 @@ fof-webhooks:
       any_tag_text: Any tag
       tags_text: "{count, plural, one {# tag} other {# tags}}"
       no_events_text: This webhook doesn't send anything yet. Edit it to choose some events.
+      unexpected_url_text: "This doesn't look like a webhook URL from {service}. Messages are sent to it anyway, so check it unless it belongs to another service that accepts the same format."
       unavailable_events_text: This webhook doesn't send anything, because the extension its events come from is disabled. Edit it to choose other events.
 
     notices:
@@ -143,7 +144,7 @@ fof-webhooks:
         url: The address the service gave you for its incoming webhook.
 
       service_help:
-        discord: "In Discord, open the channel's settings, then Integrations and Webhooks. Create a webhook and copy its URL."
+        discord: "In Discord, open the channel's settings, then Integrations and Webhooks. Create a webhook and copy its URL. Other services that accept Discord's format work too."
         slack: "In Slack, add an incoming webhook for the channel and copy its URL. Other services that accept Slack's format work too."
         microsoft-teams: "In Microsoft Teams, open Workflows, choose the template \"Send webhook alerts to a channel\" and copy the webhook URL it gives you."
         json: The address that events are sent to as JSON. It has to start with https://.

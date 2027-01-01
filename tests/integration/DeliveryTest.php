@@ -530,7 +530,7 @@ class DeliveryTest extends DeliveryTestCase
         $this->useDatabaseQueue();
         $this->webhook('other', Group::GUEST_ID, ['events' => json_encode([Posted::class])]);
         $this->webhook('none', Group::GUEST_ID, ['events' => '[]']);
-        $this->webhook('invalid', Group::GUEST_ID, ['service' => 'discord']);
+        $this->webhook('invalid', Group::GUEST_ID, ['service' => 'microsoft-teams']);
         $this->app();
 
         // Core itself has no listeners for these.

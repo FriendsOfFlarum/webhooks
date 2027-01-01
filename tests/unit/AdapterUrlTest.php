@@ -31,9 +31,11 @@ class AdapterUrlTest extends TestCase
             'discord, old domain'       => [Discord::class, 'https://discordapp.com/api/webhooks/123/token', true],
             'discord, canary'           => [Discord::class, 'https://canary.discord.com/api/webhooks/123/token', true],
             'discord, thread'           => [Discord::class, 'https://discord.com/api/webhooks/123/token?thread_id=4', true],
-            'discord, not https'        => [Discord::class, 'http://discord.com/api/webhooks/123/token', false],
-            'discord, other host'       => [Discord::class, 'https://example.com/discord.com/api/webhooks/123/token', false],
-            'discord, no token'         => [Discord::class, 'https://discord.com/api/webhooks/123/', false],
+            'discord, compatible'       => [Discord::class, 'https://chat.example.com/hooks/x', true],
+            'discord, local network'    => [Discord::class, 'http://chat.local:8065/hooks/x', true],
+            'discord, no scheme'        => [Discord::class, 'discord.com/api/webhooks/123/token', false],
+            'discord, no host'          => [Discord::class, 'https:///api/webhooks/123/token', false],
+            'discord, other scheme'     => [Discord::class, 'ftp://discord.com/api/webhooks/123/token', false],
             'slack'                     => [Slack::class, 'https://hooks.slack.com/services/T0/B0/x', true],
             'slack, compatible service' => [Slack::class, 'https://chat.example.com/hooks/x', true],
             'slack, on a local network' => [Slack::class, 'http://chat.local:8065/hooks/x', true],
@@ -82,5 +84,28 @@ class AdapterUrlTest extends TestCase
     public function it_recognises_the_urls_of_each_service(string $adapter, string $url, bool $valid): void
     {
         $this->assertSame($valid, $adapter::isValidURL($url));
+    }
+
+    public static function ownUrls(): array
+    {
+        return [
+            'discord'              => [Discord::class, 'https://discord.com/api/webhooks/123/token', true],
+            'discord, old domain'  => [Discord::class, 'https://discordapp.com/api/webhooks/123/token', true],
+            'discord, canary'      => [Discord::class, 'https://canary.discord.com/api/webhooks/123/token', true],
+            'discord, thread'      => [Discord::class, 'https://discord.com/api/webhooks/123/token?thread_id=4', true],
+            'discord, not https'   => [Discord::class, 'http://discord.com/api/webhooks/123/token', false],
+            'discord, other host'  => [Discord::class, 'https://example.com/discord.com/api/webhooks/123/token', false],
+            'discord, longer host' => [Discord::class, 'https://discord.com.example.com/api/webhooks/123/token', false],
+            'discord, no token'    => [Discord::class, 'https://discord.com/api/webhooks/123/', false],
+            'slack, compatible'    => [Slack::class, 'https://chat.example.com/hooks/x', true],
+            'json'                 => [Json::class, 'https://example.com/hook', true],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('ownUrls')]
+    public function it_tells_which_urls_are_not_those_of_the_service(string $adapter, string $url, bool $own): void
+    {
+        $this->assertSame($own, $adapter::isExpectedURL($url));
     }
 }
