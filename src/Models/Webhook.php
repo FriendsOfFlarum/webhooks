@@ -11,8 +11,10 @@
 
 namespace FoF\Webhooks\Models;
 
+use Closure;
 use Flarum\Database\AbstractModel;
 use Flarum\Group\Group;
+use FoF\Webhooks\Adapters\Adapter;
 use FoF\Webhooks\Adapters\Adapters;
 use FoF\Webhooks\Audience;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -104,10 +106,23 @@ class Webhook extends AbstractModel
 
     public function isValid(): bool
     {
+        return $this->checkAdapter(fn (Adapter $adapter) => $adapter::isValidURL($this->url) && $this->hasValidTags());
+    }
+
+    public function hasExpectedUrl(): bool
+    {
+        return $this->checkAdapter(fn (Adapter $adapter) => $adapter::isExpectedURL($this->url));
+    }
+
+    /**
+     * @param Closure(Adapter): bool $check
+     */
+    protected function checkAdapter(Closure $check): bool
+    {
         try {
             $adapter = Adapters::get($this->service);
 
-            return isset($adapter) && $adapter::isValidURL($this->url) && $this->hasValidTags();
+            return isset($adapter) && $check($adapter);
         } catch (Throwable $e) {
             // Another extension's adapter mustn't stop the other webhooks, or what the user is doing.
             resolve('log')->error("[fof/webhooks] webhook $this->id: ".$this->hideUrl($e->getMessage()));

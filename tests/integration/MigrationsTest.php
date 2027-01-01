@@ -384,6 +384,7 @@ class MigrationsTest extends TestCase
             "http://$path"                  => ['discord', "https://$path"],
             "http://canary.$path"           => ['discord', "https://canary.$path"],
             "https://$path&x=http://"       => ['discord', "https://$path&x=http://"],
+            "http://chat.local:8065/$path"  => ['discord', "http://chat.local:8065/$path"],
             'http://chat.test/discord.com/' => ['slack', 'http://chat.test/discord.com/'],
             "http://$path&slack"            => ['slack', "http://$path&slack"],
         ];

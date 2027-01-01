@@ -22,6 +22,9 @@ export default class Webhook extends Model {
 
   isValid = Model.attribute<boolean>('isValid', Boolean);
 
+  /** Whether the URL is one its service gives out. Messages are sent to others too. */
+  hasExpectedUrl = Model.attribute<boolean>('hasExpectedUrl', Boolean);
+
   usePlainText = Model.attribute<boolean>('usePlainText', Boolean);
   maxPostContentLength = Model.attribute<number | null>('maxPostContentLength');
 

@@ -191,6 +191,10 @@ export default class WebhookListItem extends Component<WebhookListItemAttrs> {
       add('config', 'error', app.translator.trans('fof-webhooks.admin.errors.tag_invalid'), 10);
     }
 
+    if (webhook.isValid() && !webhook.hasExpectedUrl()) {
+      add('unexpectedUrl', 'warning', app.translator.trans('fof-webhooks.admin.webhooks.unexpected_url_text', { service: serviceName(service) }), 5);
+    }
+
     return items;
   }
 

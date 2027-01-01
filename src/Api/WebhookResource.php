@@ -102,6 +102,8 @@ class WebhookResource extends AbstractDatabaseResource
 
             Schema\Boolean::make('isValid')
                 ->get(fn (Webhook $model) => $model->isValid()),
+            Schema\Boolean::make('hasExpectedUrl')
+                ->get(fn (Webhook $model) => $model->hasExpectedUrl()),
         ];
     }
 

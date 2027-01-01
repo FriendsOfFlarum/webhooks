@@ -79,6 +79,15 @@ class Adapter extends \FoF\Webhooks\Adapters\Adapter
      */
     public static function isValidURL(string $url): bool
     {
-        return preg_match('/^https:\/\/(?:\w+\.)?discord(?:app)?\.com\/api\/webhooks\/\d+?\/.+$/', $url);
+        // Whoever reads the URL can post to the channel, so Discord's own need https.
+        // Other services accept its format too, some of them on a local network.
+        $isDiscord = preg_match('~(?:^|\.)discord(?:app)?\.com\.?$~i', parse_url($url, PHP_URL_HOST) ?: '');
+
+        return static::hasSchemeAndHost($url, 'https', ...($isDiscord ? [] : ['http']));
+    }
+
+    public static function isExpectedURL(string $url): bool
+    {
+        return (bool) preg_match('~^https://(?:\w+\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/[^/?#]+/?(?:[?#]|$)~i', $url);
     }
 }

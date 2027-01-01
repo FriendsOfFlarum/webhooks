@@ -27,13 +27,6 @@ class AdapterUrlTest extends TestCase
         $current = '/powerautomate/automations/direct/workflows/0a1b/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=abc';
 
         return [
-            'discord'                   => [Discord::class, 'https://discord.com/api/webhooks/123/token', true],
-            'discord, old domain'       => [Discord::class, 'https://discordapp.com/api/webhooks/123/token', true],
-            'discord, canary'           => [Discord::class, 'https://canary.discord.com/api/webhooks/123/token', true],
-            'discord, thread'           => [Discord::class, 'https://discord.com/api/webhooks/123/token?thread_id=4', true],
-            'discord, not https'        => [Discord::class, 'http://discord.com/api/webhooks/123/token', false],
-            'discord, other host'       => [Discord::class, 'https://example.com/discord.com/api/webhooks/123/token', false],
-            'discord, no token'         => [Discord::class, 'https://discord.com/api/webhooks/123/', false],
             'slack'                     => [Slack::class, 'https://hooks.slack.com/services/T0/B0/x', true],
             'slack, compatible service' => [Slack::class, 'https://chat.example.com/hooks/x', true],
             'slack, on a local network' => [Slack::class, 'http://chat.local:8065/hooks/x', true],
@@ -82,5 +75,44 @@ class AdapterUrlTest extends TestCase
     public function it_recognises_the_urls_of_each_service(string $adapter, string $url, bool $valid): void
     {
         $this->assertSame($valid, $adapter::isValidURL($url));
+    }
+
+    public static function discordUrls(): array
+    {
+        return [
+            'its own'          => ['https://discord.com/api/webhooks/123/token', true, true],
+            'old domain'       => ['https://discordapp.com/api/webhooks/123/token', true, true],
+            'canary'           => ['https://canary.discord.com/api/webhooks/123/token', true, true],
+            'thread'           => ['https://discord.com/api/webhooks/123/token?thread_id=4', true, true],
+            'API version'      => ['https://discord.com/api/v10/webhooks/123/token', true, true],
+            'no token'         => ['https://discord.com/api/webhooks/123/', true, false],
+            'no token, thread' => ['https://discord.com/api/webhooks/123/?thread_id=4', true, false],
+            'other endpoint'   => ['https://discord.com/api/webhooks/123/token/slack', true, false],
+            'other service'    => ['https://chat.example.com/hooks/x', true, false],
+            'local network'    => ['http://chat.local:8065/hooks/x', true, false],
+            'host in the path' => ['http://example.com/discord.com/api/webhooks/123/token', true, false],
+            'longer host'      => ['http://discord.com.example.com/api/webhooks/123/token', true, false],
+            'not https'        => ['http://discord.com/api/webhooks/123/token', false, false],
+            'canary, no https' => ['HTTP://canary.discord.com:80/api/webhooks/123/token', false, false],
+            'user, no https'   => ['http://user@discord.com/api/webhooks/123/token', false, false],
+            'dot, no https'    => ['http://discord.com./api/webhooks/123/token', false, false],
+            'host as user'     => ['http://discord.com:x@chat.local/hooks/x', true, false],
+            'no scheme'        => ['discord.com/api/webhooks/123/token', false, false],
+            'no host'          => ['https:///api/webhooks/123/token', false, false],
+            'other scheme'     => ['ftp://discord.com/api/webhooks/123/token', false, false],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('discordUrls')]
+    public function it_accepts_other_urls_than_those_of_discord(string $url, bool $valid, bool $expected): void
+    {
+        $this->assertSame([$valid, $expected], [Discord::isValidURL($url), Discord::isExpectedURL($url)]);
+    }
+
+    #[Test]
+    public function services_expect_any_valid_url_by_default(): void
+    {
+        $this->assertTrue(Slack::isExpectedURL('https://chat.example.com/hooks/x'));
     }
 }

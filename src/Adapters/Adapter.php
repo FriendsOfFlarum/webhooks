@@ -167,6 +167,14 @@ abstract class Adapter
      */
     abstract public static function isValidURL(string $url): bool;
 
+    /**
+     * Whether a valid URL is one the service gives out. Messages are sent to others too, but the admin panel has a warning.
+     */
+    public static function isExpectedURL(string $url): bool
+    {
+        return true;
+    }
+
     protected static function hasSchemeAndHost(string $url, string ...$schemes): bool
     {
         $parts = parse_url($url) ?: [];

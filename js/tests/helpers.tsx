@@ -43,6 +43,7 @@ export const webhookData = (id: string, attributes: Record<string, unknown> = {}
     includeTags: false,
     maxPostContentLength: null,
     isValid: true,
+    hasExpectedUrl: true,
     hasSecret: false,
     ...attributes,
   },

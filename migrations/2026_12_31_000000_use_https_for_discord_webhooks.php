@@ -19,8 +19,8 @@ return [
         $webhooks = $db->table('webhooks')->where('service', 'discord')->where('url', 'LIKE', 'http://%')->pluck('url', 'id');
 
         foreach ($webhooks as $id => $url) {
-            // The column has room for 511 characters.
-            if (mb_strlen($url) < 511) {
+            // Other services that accept Discord's format may not have https. The column has room for 511 characters.
+            if (preg_match('~^http://(?:\w+\.)?discord(?:app)?\.com/~i', $url) && mb_strlen($url) < 511) {
                 $db->table('webhooks')->where('id', $id)->update(['url' => 'https'.substr($url, 4)]);
             }
         }
