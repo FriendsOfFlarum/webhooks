@@ -42,6 +42,11 @@ class ModerationTest extends DeliveryTestCase
         $this->webhook('admin', Group::ADMINISTRATOR_ID, $attributes);
     }
 
+    protected function bothTagged(array $attributes = []): void
+    {
+        $this->both(['events' => json_encode([DiscussionWasTagged::class])] + $attributes);
+    }
+
     protected function useQueue(bool $worker): void
     {
         $this->worker = $worker;
@@ -69,7 +74,7 @@ class ModerationTest extends DeliveryTestCase
     protected function reply(): void
     {
         Carbon::setTestNow(Carbon::now()->addMinute());
-        $this->api('POST', '/posts', 'posts', ['content' => 'Reply'], ['discussion' => ['data' => ['type' => 'discussions', 'id' => '1']]]);
+        $this->assertSame(201, $this->api('POST', '/posts', 'posts', ['content' => 'Reply'], ['discussion' => ['data' => ['type' => 'discussions', 'id' => '1']]]));
     }
 
     protected function tearDown(): void
@@ -156,7 +161,7 @@ class ModerationTest extends DeliveryTestCase
             fn (User $actor, Builder $query) => $actor->isGuest() && $query->whereNotIn('tags.id', (array) $hidden)
         ));
         $this->addTag('Fourth');
-        $this->both(['events' => json_encode([DiscussionWasTagged::class])]);
+        $this->bothTagged();
 
         // Guests can open the discussion in all of these.
         foreach ([[1, 3], [1], [3], [1, 3], [4]] as $tags) {
@@ -254,7 +259,7 @@ class ModerationTest extends DeliveryTestCase
     {
         $this->useQueue(true);
         $this->addTag('Fourth');
-        $this->both(['events' => json_encode([DiscussionWasTagged::class])]);
+        $this->bothTagged();
         $this->patch(1, [], [3]);
         $this->assertCount(2, $this->jobs());
 
@@ -273,7 +278,7 @@ class ModerationTest extends DeliveryTestCase
     public function a_kept_tag_deleted_before_the_job_runs_was_not_removed(): void
     {
         $this->useQueue(true);
-        $this->both(['events' => json_encode([DiscussionWasTagged::class])]);
+        $this->bothTagged();
         $this->setTags(1, [1, 2]);
         $this->patch(1, [], [1, 3]);
 
@@ -287,10 +292,37 @@ class ModerationTest extends DeliveryTestCase
     {
         $this->useQueue(true);
         $this->addTag('Fourth');
-        $this->both(['events' => json_encode([DiscussionWasTagged::class])]);
+        $this->bothTagged();
         $this->patch(1, [], [3]);
         $this->setTags(1, [4]);
         $this->database()->table('tags')->where('id', self::OTHER_TAG)->update(['is_restricted' => true]);
+
+        $this->assertCount(1, $this->messages('admin'));
+        $this->assertSame([], $this->messages('guest'));
+    }
+
+    public static function untagged(): array
+    {
+        return [
+            'from no tags' => [[], [1]],
+            'to no tags'   => [[1], []],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('untagged')]
+    public function guests_who_can_only_see_a_tag_get_nothing_about_having_none(array $old, array $new): void
+    {
+        $this->useQueue(true);
+        $this->bothTagged();
+        $this->setTags(1, $old);
+        $this->patch(1, [], $new);
+        $this->assertCount(2, $this->jobs());
+
+        $this->setTags(1, [1]);
+        $this->database()->table('tags')->where('id', 1)->update(['is_restricted' => true]);
+        $this->database()->table('group_permission')->where('permission', 'viewForum')->delete();
+        $this->database()->table('group_permission')->insert(['group_id' => Group::GUEST_ID, 'permission' => 'tag1.viewForum']);
 
         $this->assertCount(1, $this->messages('admin'));
         $this->assertSame([], $this->messages('guest'));
@@ -318,7 +350,7 @@ class ModerationTest extends DeliveryTestCase
     public function an_old_tag_opened_to_guests_later_is_still_not_named(): void
     {
         $this->useQueue(true);
-        $this->both(['events' => json_encode([DiscussionWasTagged::class])]);
+        $this->bothTagged();
         $this->patch(2, [], [1]);
         $this->app();
         $this->database()->table('tags')->where('id', self::RESTRICTED_TAG)->update(['is_restricted' => false]);
@@ -331,7 +363,7 @@ class ModerationTest extends DeliveryTestCase
     public function tags_that_change_twice_before_the_jobs_run(): void
     {
         $this->useQueue(true);
-        $this->both(['events' => json_encode([DiscussionWasTagged::class]), 'service' => 'json']);
+        $this->bothTagged(['service' => 'json']);
         $this->patch(1, [], [3]);
         $this->patch(1, [], [1, 3]);
         $this->work();

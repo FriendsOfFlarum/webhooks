@@ -223,8 +223,9 @@ class Audience
         $oldIds = Arr::pluck($event->oldTags, 'id');
         $old = $this->oldTags($audience, $event);
 
+        // Someone who is only let in by a restricted tag can't see discussions without tags.
         return array_keys($old) !== array_keys($new)
-            && $this->canSeeWhereItWas($this->viewer($audience === 'guests'), $event->discussion, $oldIds)
+            && (($old && $new) || $this->viewer($audience === 'guests')->hasPermission('viewForum'))
             && !Tag::query()->whereKey([...$oldIds, ...$newIds])->whereKeyNot(array_keys($old + $new))->exists();
     }
 
@@ -508,7 +509,7 @@ class Audience
             $isVisible = $isVisible && $this->canSeeTagChange($this->key($webhook), $event, $answers['tags'], $new);
         }
 
-        $postId = $isVisible && $subject instanceof Discussion && isset($answers['post']) ? $this->postIdForGuests($subject, $answers['post']) : null;
+        $postId = $isVisible && $webhook->asGuest() && $subject instanceof Discussion && isset($answers['post']) ? $this->postIdForGuests($subject, $answers['post']) : null;
 
         $this->answers[$subject] = $this->answer($webhook, $isVisible, $this->remainingTagIds($subject, $answers['tags']), $postId);
     }
