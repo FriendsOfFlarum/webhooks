@@ -11,11 +11,15 @@
 
 namespace FoF\Webhooks\Tests\integration;
 
+use ArrayObject;
+use Carbon\Carbon;
+use Flarum\Discussion\Discussion;
 use Flarum\Extend;
 use Flarum\Group\Group;
 use Flarum\Lock\Event\DiscussionWasLocked;
 use Flarum\Lock\Event\DiscussionWasUnlocked;
 use Flarum\Post\Event\Posted;
+use Flarum\Post\Post;
 use Flarum\Sticky\Event\DiscussionWasStickied;
 use Flarum\Sticky\Event\DiscussionWasUnstickied;
 use Flarum\Tags\Event\DiscussionWasTagged;
@@ -28,8 +32,6 @@ use PHPUnit\Framework\Attributes\Test;
 
 class ModerationTest extends DeliveryTestCase
 {
-    protected const TAGGED = ['events' => '["Flarum\\\\Tags\\\\Event\\\\DiscussionWasTagged"]'];
-
     protected const EVENT_POSTS = ['discussionLocked', 'discussionStickied', 'discussionTagged'];
 
     protected bool $worker = false;
@@ -49,16 +51,32 @@ class ModerationTest extends DeliveryTestCase
         }
     }
 
-    protected function patch(int $id, array $attributes = [], ?array $tags = null, int $actor = 1): void
+    protected function patch(int $id, array $attributes = [], ?array $tags = null): void
     {
-        $response = $this->send($this->request('PATCH', "/api/discussions/$id", ['authenticatedAs' => $actor, 'json' => ['data' => array_filter([
-            'type'          => 'discussions',
-            'id'            => (string) $id,
-            'attributes'    => $attributes,
-            'relationships' => $tags === null ? [] : ['tags' => ['data' => array_map(fn (int $tag) => ['type' => 'tags', 'id' => (string) $tag], $tags)]],
-        ])]]));
+        $relationships = $tags === null ? [] : ['tags' => ['data' => array_map(fn (int $tag) => ['type' => 'tags', 'id' => (string) $tag], $tags)]];
+        $response = $this->apiResponse('PATCH', "/discussions/$id", 'discussions', $attributes, $relationships);
 
         $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+    }
+
+    /** Changes discussion 1, a minute after what was done before: the forum merges its post into the latest one. */
+    protected function turn(array $change): void
+    {
+        Carbon::setTestNow(Carbon::now()->addMinute());
+        array_is_list($change) ? $this->patch(1, [], $change) : $this->patch(1, $change);
+    }
+
+    protected function reply(): void
+    {
+        Carbon::setTestNow(Carbon::now()->addMinute());
+        $this->api('POST', '/posts', 'posts', ['content' => 'Reply'], ['discussion' => ['data' => ['type' => 'discussions', 'id' => '1']]]);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+
+        parent::tearDown();
     }
 
     protected function setTags(int $id, array $tags): void
@@ -66,6 +84,11 @@ class ModerationTest extends DeliveryTestCase
         $this->app();
         $this->database()->table('discussion_tag')->where('discussion_id', $id)->delete();
         $this->database()->table('discussion_tag')->insert(array_map(fn (int $tag) => ['discussion_id' => $id, 'tag_id' => $tag], $tags));
+    }
+
+    protected function addTag(string $name): void
+    {
+        $this->prepareDatabase([Tag::class => [['id' => 4, 'name' => $name, 'slug' => strtolower($name), 'is_primary' => true, 'position' => 3]]]);
     }
 
     /** @return array<array{?string, ?string}> The text and the author of each message. */
@@ -98,11 +121,15 @@ class ModerationTest extends DeliveryTestCase
             'only a restricted one added'    => [[1], [1, 2], null, 'Added: Restricted tag'],
         ];
 
-        return array_merge(...array_map(
-            fn (string $name, array $case) => ["$name, sync" => [...$case, false], "$name, worker" => [...$case, true]],
-            array_keys($cases),
-            $cases
-        ));
+        $all = [];
+
+        foreach ($cases as $name => $case) {
+            foreach (self::queues() as $queue => $worker) {
+                $all["$name, $queue"] = [...$case, ...$worker];
+            }
+        }
+
+        return $all;
     }
 
     #[Test]
@@ -120,27 +147,32 @@ class ModerationTest extends DeliveryTestCase
     }
 
     #[Test]
-    public function tags_an_extension_hides_are_not_hinted_at(): void
+    #[DataProvider('queues')]
+    public function tags_an_extension_hides_are_not_hinted_at(bool $worker): void
     {
+        $this->useQueue($worker);
+        $hidden = new ArrayObject([self::OTHER_TAG]);
         $this->extend((new Extend\ModelVisibility(Tag::class))->scope(
-            fn (User $actor, Builder $query) => $actor->isGuest() && $query->where('tags.id', '!=', self::OTHER_TAG)
+            fn (User $actor, Builder $query) => $actor->isGuest() && $query->whereNotIn('tags.id', (array) $hidden)
         ));
-        $this->both(['service' => 'json', 'include_tags' => 1]);
-        $this->prepareDatabase([Tag::class => [['id' => 4, 'name' => 'Fourth', 'slug' => 'fourth', 'is_primary' => true, 'position' => 3]]]);
+        $this->addTag('Fourth');
+        $this->both(['events' => json_encode([DiscussionWasTagged::class])]);
 
         // Guests can open the discussion in all of these.
-        $this->patch(1, [], [1, 3]);
-        $this->patch(1, [], [1]);
-        $this->assertSame([], $this->payloads('guest'));
-        $this->assertCount(2, $this->payloads('admin'));
+        foreach ([[1, 3], [1], [3], [1, 3], [4]] as $tags) {
+            $this->patch(1, [], $tags);
+        }
 
-        $this->patch(1, [], [1, 3]);
-        $this->patch(1, [], [4]);
-        $this->assertCount(1, $this->payloads('guest'));
-        $this->assertSame(['tags' => ['public']], $this->payloads('guest')[0]['previous']);
-        $this->assertSame(['fourth'], $this->payloads('guest')[0]['discussion']['tags']);
-        $this->assertStringNotContainsStringIgnoringCase('other', json_encode($this->payloads('guest')));
-        $this->assertSame(['tags' => ['public', 'other']], $this->payloads('admin')[3]['previous']);
+        // That guests can see it since doesn't matter.
+        if ($worker) {
+            $hidden->exchangeArray([]);
+        }
+
+        $this->assertCount(5, $this->messages('admin'));
+        $this->assertSame([], $this->messages('guest'));
+
+        $this->patch(1, [], [1]);
+        $this->assertSame("Added: Public tag\nRemoved: Fourth", $this->messages('guest')[0][0]);
     }
 
     #[Test]
@@ -188,7 +220,7 @@ class ModerationTest extends DeliveryTestCase
     #[DataProvider('restrictions')]
     public function a_restriction_is_about_the_new_tags(array $tags, bool $sent): void
     {
-        $this->prepareDatabase([Tag::class => [['id' => 4, 'name' => 'Kept', 'slug' => 'kept', 'is_primary' => true, 'position' => 3]]]);
+        $this->addTag('Kept');
         $this->both(['tag_id' => json_encode($tags)]);
         $this->setTags(1, [1, 4]);
 
@@ -205,7 +237,7 @@ class ModerationTest extends DeliveryTestCase
         // The tag to change and how, or the new tags of the discussion, and the texts for guests and admins.
         return [
             'old tag renamed'       => [1, ['name' => 'Renamed'], "Added: Other tag\nRemoved: Renamed", "Added: Other tag\nRemoved: Renamed"],
-            'old tag deleted'       => [1, null, 'Added: Other tag', $both],
+            'old tag deleted'       => [1, null, 'Added: Other tag', 'Added: Other tag'],
             'new tag deleted'       => [3, null, 'Removed: Public tag', 'Removed: Public tag'],
             'old tag restricted'    => [1, ['is_restricted' => true], null, $both],
             'new tag restricted'    => [3, ['is_restricted' => true], null, $both],
@@ -221,8 +253,8 @@ class ModerationTest extends DeliveryTestCase
     public function changes_between_a_tag_change_and_its_job(int|array $tags, ?array $attributes, ?string $guest, string $admin): void
     {
         $this->useQueue(true);
-        $this->prepareDatabase([Tag::class => [['id' => 4, 'name' => 'Fourth', 'slug' => 'fourth', 'is_primary' => true, 'position' => 3]]]);
-        $this->both(self::TAGGED);
+        $this->addTag('Fourth');
+        $this->both(['events' => json_encode([DiscussionWasTagged::class])]);
         $this->patch(1, [], [3]);
         $this->assertCount(2, $this->jobs());
 
@@ -238,10 +270,55 @@ class ModerationTest extends DeliveryTestCase
     }
 
     #[Test]
+    public function a_kept_tag_deleted_before_the_job_runs_was_not_removed(): void
+    {
+        $this->useQueue(true);
+        $this->both(['events' => json_encode([DiscussionWasTagged::class])]);
+        $this->setTags(1, [1, 2]);
+        $this->patch(1, [], [1, 3]);
+
+        Tag::query()->findOrFail(1)->delete();
+
+        $this->assertSame(["Added: Other tag\nRemoved: Restricted tag"], array_column($this->messages('admin'), 0));
+    }
+
+    #[Test]
+    public function a_new_tag_restricted_after_the_discussion_left_it(): void
+    {
+        $this->useQueue(true);
+        $this->addTag('Fourth');
+        $this->both(['events' => json_encode([DiscussionWasTagged::class])]);
+        $this->patch(1, [], [3]);
+        $this->setTags(1, [4]);
+        $this->database()->table('tags')->where('id', self::OTHER_TAG)->update(['is_restricted' => true]);
+
+        $this->assertCount(1, $this->messages('admin'));
+        $this->assertSame([], $this->messages('guest'));
+    }
+
+    #[Test]
+    #[DataProvider('switches')]
+    public function guests_are_not_told_who_did_it_if_they_see_the_post_only_later(array $on, array $off): void
+    {
+        $this->useQueue(true);
+        $hidden = new ArrayObject(self::EVENT_POSTS);
+        $this->extend((new Extend\ModelVisibility(Post::class))->scope(
+            fn (User $actor, Builder $query) => $actor->isGuest() && $query->whereNotIn('posts.type', (array) $hidden)
+        ));
+        $this->both();
+
+        $this->turn($on);
+        $hidden->exchangeArray([]);
+
+        $this->assertSame(['admin'], array_column($this->messages('admin'), 1));
+        $this->assertSame([null], array_column($this->messages('guest'), 1));
+    }
+
+    #[Test]
     public function an_old_tag_opened_to_guests_later_is_still_not_named(): void
     {
         $this->useQueue(true);
-        $this->both(self::TAGGED);
+        $this->both(['events' => json_encode([DiscussionWasTagged::class])]);
         $this->patch(2, [], [1]);
         $this->app();
         $this->database()->table('tags')->where('id', self::RESTRICTED_TAG)->update(['is_restricted' => false]);
@@ -254,7 +331,7 @@ class ModerationTest extends DeliveryTestCase
     public function tags_that_change_twice_before_the_jobs_run(): void
     {
         $this->useQueue(true);
-        $this->both(self::TAGGED + ['service' => 'json']);
+        $this->both(['events' => json_encode([DiscussionWasTagged::class]), 'service' => 'json']);
         $this->patch(1, [], [3]);
         $this->patch(1, [], [1, 3]);
         $this->work();
@@ -274,11 +351,6 @@ class ModerationTest extends DeliveryTestCase
             'sticky' => [['isSticky' => true], ['isSticky' => false]],
             'tags'   => [[3], [1]],
         ];
-    }
-
-    protected function turn(array $change, int $actor = 1): void
-    {
-        array_is_list($change) ? $this->patch(1, [], $change, $actor) : $this->patch(1, $change, null, $actor);
     }
 
     #[Test]
@@ -304,9 +376,9 @@ class ModerationTest extends DeliveryTestCase
         $this->app();
         // An earlier one by the same person doesn't count.
         $this->turn($on);
-        $this->api('POST', '/posts', 'posts', ['content' => 'Reply'], ['discussion' => ['data' => ['type' => 'discussions', 'id' => '1']]]);
+        $this->reply();
         $this->turn($off);
-        $this->api('POST', '/posts', 'posts', ['content' => 'Reply'], ['discussion' => ['data' => ['type' => 'discussions', 'id' => '1']]]);
+        $this->reply();
         $this->database()->table('queue_jobs')->delete();
         $this->webhook('guest', Group::GUEST_ID);
         $this->webhook('admin', Group::ADMINISTRATOR_ID);
@@ -388,10 +460,10 @@ class ModerationTest extends DeliveryTestCase
         $this->app();
         $this->database()->enableQueryLog();
 
-        $this->api('DELETE', '/posts/12');
+        $this->assertSame(204, $this->api('DELETE', '/posts/12'));
 
-        $guestChecks = array_filter($this->database()->getQueryLog(), fn (array $query) => str_contains($query['query'], 'groups') && in_array(Group::ADMINISTRATOR_ID, $query['bindings'], true) && str_contains($query['query'], 'limit 1'));
-        $this->assertSame([], array_values($guestChecks));
+        $adminGroupLookups = array_filter($this->database()->getQueryLog(), fn (array $query) => str_contains($query['query'], 'groups') && in_array(Group::ADMINISTRATOR_ID, $query['bindings'], true) && str_contains($query['query'], 'limit 1'));
+        $this->assertSame([], array_values($adminGroupLookups));
     }
 
     public static function extensions(): array
@@ -408,6 +480,10 @@ class ModerationTest extends DeliveryTestCase
     public function events_of_a_disabled_extension_are_not_offered(string $extension, array $events): void
     {
         $this->extensions = array_values(array_diff($this->extensions, [$extension]));
+        // Nor are its tables and columns there.
+        $this->databaseContent = array_diff_key($this->databaseContent, $extension === 'flarum-tags' ? [Tag::class => true, 'discussion_tag' => true] : []);
+        $column = ['flarum-lock' => 'is_locked', 'flarum-sticky' => 'is_sticky'][$extension] ?? '';
+        $this->databaseContent[Discussion::class] = array_map(fn (array $row) => array_diff_key($row, [$column => true]), $this->databaseContent[Discussion::class]);
         $this->both();
 
         $this->app();

@@ -52,7 +52,6 @@ use WeakMap;
  */
 class Audience
 {
-    /** The posts in which the forum shows what was done to a discussion, and by whom. */
     protected const EVENT_POSTS = [
         DiscussionWasLocked::class     => DiscussionLockedPost::class,
         DiscussionWasUnlocked::class   => DiscussionLockedPost::class,
@@ -82,7 +81,7 @@ class Audience
     protected WeakMap $oldTitles;
 
     /**
-     * @var WeakMap<DiscussionWasTagged, array<string, array<int, array{name: string, slug: string}>>> As above, before the change.
+     * @var WeakMap<DiscussionWasTagged, array<string, array<int, array{name: string, slug: string}>>> The discussion's tags before the change, like `$tags`.
      */
     protected WeakMap $oldTags;
 
@@ -206,56 +205,27 @@ class Audience
     protected function oldTags(string $audience, DiscussionWasTagged $event): array
     {
         $tags = $this->oldTags[$event] ?? [];
-        $tags[$audience] ??= $this->findOldTags($event, $audience === 'guests');
+        $tags[$audience] ??= $this->findTags(Arr::pluck($event->oldTags, 'id'), $audience === 'guests');
         $this->oldTags[$event] = $tags;
 
         return $tags[$audience];
     }
 
     /**
-     * @return array<int, array{name: string, slug: string}>
-     */
-    protected function findOldTags(DiscussionWasTagged $event, bool $forGuests): array
-    {
-        $ids = $this->oldTagIds($event);
-        $tags = $this->findTags($ids, $forGuests);
-
-        // Unlike guests, admins are still told about what was deleted since.
-        if (!$forGuests && count($tags) < count($ids)) {
-            $stored = Tag::query()->whereKey($ids)->pluck('id')->all();
-
-            foreach ($event->oldTags as $tag) {
-                if (!in_array($tag->id, $stored, true)) {
-                    $tags[$tag->id] = ['name' => $tag->name, 'slug' => $tag->slug];
-                }
-            }
-        }
-
-        return $tags;
-    }
-
-    /**
-     * @return int[]
-     */
-    protected function oldTagIds(DiscussionWasTagged $event): array
-    {
-        return array_map(fn (Tag $tag) => $tag->id, $event->oldTags);
-    }
-
-    /**
-     * Not if the discussion's old tags kept it from the audience: that it was somewhere else is not theirs to know.
+     * Not if the audience can't see one of the tags, before or after the change: leaving it out would still show that
+     * there is one, for example where every discussion needs a tag.
      *
+     * @param int[]                                        $newIds
      * @param array<int, array{name: string, slug: string}> $new
      */
-    protected function canSeeTagChange(string $audience, DiscussionWasTagged $event, array $new): bool
+    protected function canSeeTagChange(string $audience, DiscussionWasTagged $event, array $newIds, array $new): bool
     {
-        if (!$this->canSeeWhereItWas($this->viewer($audience === 'guests'), $event->discussion, $this->oldTagIds($event))) {
-            return false;
-        }
-
+        $oldIds = Arr::pluck($event->oldTags, 'id');
         $old = $this->oldTags($audience, $event);
 
-        return array_diff_key($old, $new) || array_diff_key($new, $old);
+        return array_keys($old) !== array_keys($new)
+            && $this->canSeeWhereItWas($this->viewer($audience === 'guests'), $event->discussion, $oldIds)
+            && !Tag::query()->whereKey([...$oldIds, ...$newIds])->whereKeyNot(array_keys($old + $new))->exists();
     }
 
     /**
@@ -393,13 +363,7 @@ class Audience
      */
     public function canSeeWhoDidIt(Webhook $webhook, Discussion $discussion): bool
     {
-        if (!$webhook->asGuest()) {
-            return true;
-        }
-
-        $postId = $this->answers[$discussion]['post'] ?? null;
-
-        return $postId !== null && $discussion->posts()->whereKey($postId)->whereVisibleTo(new Guest())->exists();
+        return !$webhook->asGuest() || isset($this->answers[$discussion]['post']);
     }
 
     /**
@@ -491,23 +455,32 @@ class Audience
         $answers = $this->ask($subject, $this->audiences($webhooks));
 
         if ($event instanceof DiscussionWasTagged) {
-            $answers['guests'] = $answers['guests'] && $this->canSeeTagChange('guests', $event, $this->findTags($answers['tags'], true));
-            $answers['admins'] = $answers['admins'] && $this->canSeeTagChange('admins', $event, $this->findTags($answers['tags'], false));
+            $answers['guests'] = $answers['guests'] && $this->canSeeTagChange('guests', $event, $answers['tags'], $this->findTags($answers['tags'], true));
+            $answers['admins'] = $answers['admins'] && $this->canSeeTagChange('admins', $event, $answers['tags'], $this->findTags($answers['tags'], false));
         }
 
-        return isset(static::EVENT_POSTS[$event::class]) ? $answers + ['post' => $this->eventPostId($event)] : $answers;
+        if ($answers['guests'] && isset(static::EVENT_POSTS[$event::class])) {
+            $answers['post'] = $this->eventPostId($event);
+        }
+
+        return $answers;
     }
 
     /**
-     * The post the forum just added about the event, or merged it into. Null if that undid the change in the post before,
-     * which is then deleted.
+     * The post the forum just added about the event, or merged it into, if guests can see it. Merging deletes the post
+     * before if the event undid it.
      */
     protected function eventPostId(object $event): ?int
     {
         $type = static::EVENT_POSTS[$event::class];
         $post = Arr::last($event->discussion->getModifiedPosts(), fn (Post $post) => $post instanceof $type);
 
-        return $post?->exists ? $post->id : null;
+        return $post?->exists ? $this->postIdForGuests($event->discussion, $post->id) : null;
+    }
+
+    protected function postIdForGuests(Discussion $discussion, int $id): ?int
+    {
+        return $discussion->posts()->whereKey($id)->whereVisibleTo(new Guest())->value('id');
     }
 
     /**
@@ -532,10 +505,12 @@ class Audience
             // Those of this change, even if the tags were changed again since.
             $new = $this->findTags($answers['tags'], $webhook->asGuest());
             $this->tags[$subject] = [$this->key($webhook) => $new];
-            $isVisible = $isVisible && $this->canSeeTagChange($this->key($webhook), $event, $new);
+            $isVisible = $isVisible && $this->canSeeTagChange($this->key($webhook), $event, $answers['tags'], $new);
         }
 
-        $this->answers[$subject] = $this->answer($webhook, $isVisible, $this->remainingTagIds($subject, $answers['tags']), $answers['post'] ?? null);
+        $postId = $isVisible && $subject instanceof Discussion && isset($answers['post']) ? $this->postIdForGuests($subject, $answers['post']) : null;
+
+        $this->answers[$subject] = $this->answer($webhook, $isVisible, $this->remainingTagIds($subject, $answers['tags']), $postId);
     }
 
     /**

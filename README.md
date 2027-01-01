@@ -85,7 +85,7 @@ Both are checked when something happens, and again when the message is sent.
 
 A webhook with **Tags** only sends messages about discussions and posts with one of them. While the Tags extension is disabled, it sends nothing about discussions and posts, until the extension is enabled again or you remove the restriction from the webhook. Messages about users and groups don't depend on tags. When the tags of a discussion change, the ones it has afterwards count: a webhook for **Support** is told when a discussion is moved there, and when one that stays there gets or loses another tag, but not when one leaves.
 
-Messages about changed tags only mention the tags that the webhook's audience can see, and aren't sent if only others changed. A webhook that only gets what guests can see isn't told that a discussion was moved from where guests couldn't open it, as that would reveal that it was somewhere else. It also isn't told about a discussion moved to such a place. It gets to know who locked, stickied or tagged a discussion if the forum's own post about it is there for guests to see. The forum deletes that post when the same person undoes the change right away.
+A webhook is only told about changed tags if its audience can see all the tags the discussion had and has. For one that only gets what guests can see, that leaves out discussions moved to or from a tag that is hidden from guests, as even a message without that tag would show that there is one. Such a webhook gets to know who locked, stickied or tagged a discussion if the forum's own post about it is there for guests to see. The forum deletes that post when the same person undoes the change right away.
 
 Messages use the current names of members, also when a delivery is tried again after someone was renamed or anonymized. When someone's account is erased with `flarum/gdpr`, the message about it doesn't say whose it was.
 
@@ -195,7 +195,7 @@ Only the objects of the event are there:
 - The first post of a discussion comes with `discussion.started`, not as `post.posted`.
 - A webhook that only gets what guests can see isn't told that a post had to be approved. When it is, and the webhook is subscribed to approvals, it gets `discussion.started` or `post.posted`.
 - Such a webhook gets nothing about content that guests can't see. When something is hidden, guests no longer see it, so it isn't told about that either.
-- `previous.tags` has the slugs of the tags the discussion had, as far as the webhook's audience can see them. Compare them with `discussion.tags` to know what changed. Those that were deleted before the delivery are left out, except old ones for webhooks that get everything admins can see.
+- `previous.tags` has the slugs of all the tags the discussion had. Compare them with `discussion.tags` to know what changed. Tags deleted before the delivery are left out of both, and nothing is sent if no other tag changed.
 - Email addresses and IP addresses are never part of these objects. Usernames and display names are, also with `flarum/gdpr`, which lists usernames as personal data: treat what you receive accordingly.
 
 `discussion`:
