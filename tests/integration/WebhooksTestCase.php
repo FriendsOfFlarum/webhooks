@@ -19,8 +19,13 @@ use Flarum\Extend\ExtenderInterface;
 use Flarum\Extension\Extension;
 use Flarum\Group\Event as GroupEvent;
 use Flarum\Group\Group;
+use Flarum\Lock\Event\DiscussionWasLocked;
+use Flarum\Lock\Event\DiscussionWasUnlocked;
 use Flarum\Post\Event as PostEvent;
 use Flarum\Post\Post;
+use Flarum\Sticky\Event\DiscussionWasStickied;
+use Flarum\Sticky\Event\DiscussionWasUnstickied;
+use Flarum\Tags\Event\DiscussionWasTagged;
 use Flarum\Tags\Tag;
 use Flarum\Testing\integration\RetrievesAuthorizedUsers;
 use Flarum\Testing\integration\TestCase;
@@ -45,6 +50,11 @@ abstract class WebhooksTestCase extends TestCase
         DiscussionEvent\Hidden::class,
         DiscussionEvent\Restored::class,
         DiscussionEvent\Deleted::class,
+        DiscussionWasLocked::class,
+        DiscussionWasUnlocked::class,
+        DiscussionWasStickied::class,
+        DiscussionWasUnstickied::class,
+        DiscussionWasTagged::class,
         PostEvent\Posted::class,
         PostEvent\Revised::class,
         PostEvent\Hidden::class,
@@ -85,7 +95,7 @@ abstract class WebhooksTestCase extends TestCase
     {
         parent::setUp();
 
-        $this->extension('flarum-tags', 'flarum-flags', 'flarum-approval', 'fof-webhooks');
+        $this->extension('flarum-tags', 'flarum-flags', 'flarum-approval', 'flarum-lock', 'flarum-sticky', 'fof-webhooks');
 
         $handler = HandlerStack::create(function (RequestInterface $request) {
             $name = substr($request->getUri()->getPath(), 1);
@@ -145,7 +155,7 @@ abstract class WebhooksTestCase extends TestCase
             Discussion::class => [
                 $discussion(1, 'Public topic'),
                 $discussion(2, 'Restricted topic'),
-                $discussion(3, 'Hidden topic', ['hidden_at' => $now, 'hidden_user_id' => 1]),
+                $discussion(3, 'Hidden topic', ['hidden_at' => $now, 'hidden_user_id' => 1, 'is_locked' => 1, 'is_sticky' => 1]),
                 $discussion(4, 'Pending topic', ['is_private' => 1, 'is_approved' => 0, 'comment_count' => 0, 'last_post_id' => 41, 'last_post_number' => 1]),
                 // Its first post was permanently deleted.
                 $discussion(5, 'Headless restricted topic', ['first_post_id' => null, 'comment_count' => 1]),

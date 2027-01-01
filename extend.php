@@ -48,6 +48,19 @@ return [
         ->whenExtensionEnabled('flarum-approval', fn () => [
             (new FoFWebhooksExtender())->listener(Actions\Post\Approved::class),
         ])
+        ->whenExtensionEnabled('flarum-lock', fn () => [
+            (new FoFWebhooksExtender())
+                ->listener(Actions\Discussion\Locked::class)
+                ->listener(Actions\Discussion\Unlocked::class),
+        ])
+        ->whenExtensionEnabled('flarum-sticky', fn () => [
+            (new FoFWebhooksExtender())
+                ->listener(Actions\Discussion\Stickied::class)
+                ->listener(Actions\Discussion\Unstickied::class),
+        ])
+        ->whenExtensionEnabled('flarum-tags', fn () => [
+            (new FoFWebhooksExtender())->listener(Actions\Discussion\Tagged::class),
+        ])
         ->whenExtensionEnabled('flarum-audit', fn () => [
             (new Audit())->group('fof-webhooks')->using(new Integration\Audit()),
         ])

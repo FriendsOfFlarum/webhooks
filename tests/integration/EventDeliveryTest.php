@@ -16,9 +16,14 @@ use Flarum\Discussion\Discussion;
 use Flarum\Discussion\Event as DiscussionEvent;
 use Flarum\Group\Event as GroupEvent;
 use Flarum\Group\Group;
+use Flarum\Lock\Event\DiscussionWasLocked;
+use Flarum\Lock\Event\DiscussionWasUnlocked;
 use Flarum\Post\CommentPost;
 use Flarum\Post\Event as PostEvent;
 use Flarum\Post\Post;
+use Flarum\Sticky\Event\DiscussionWasStickied;
+use Flarum\Sticky\Event\DiscussionWasUnstickied;
+use Flarum\Tags\Event\DiscussionWasTagged;
 use Flarum\User\Event as UserEvent;
 use Flarum\User\Guest;
 use Flarum\User\User;
@@ -39,6 +44,11 @@ class EventDeliveryTest extends WebhooksTestCase
             'discussion hidden'   => [DiscussionEvent\Hidden::class, 200, 'Hid discussion `Public topic`', ['PATCH', '/discussions/1', 'discussions', ['isHidden' => true]]],
             'discussion restored' => [DiscussionEvent\Restored::class, 200, 'Restored discussion `Hidden topic`', ['PATCH', '/discussions/3', 'discussions', ['isHidden' => false]]],
             'discussion deleted'  => [DiscussionEvent\Deleted::class, 204, 'Deleted discussion `Public topic`', ['DELETE', '/discussions/1']],
+            'discussion locked'     => [DiscussionWasLocked::class, 200, 'Locked discussion `Public topic`', ['PATCH', '/discussions/1', 'discussions', ['isLocked' => true]]],
+            'discussion unlocked'   => [DiscussionWasUnlocked::class, 200, 'Unlocked discussion `Hidden topic`', ['PATCH', '/discussions/3', 'discussions', ['isLocked' => false]]],
+            'discussion stickied'   => [DiscussionWasStickied::class, 200, 'Stickied discussion `Public topic`', ['PATCH', '/discussions/1', 'discussions', ['isSticky' => true]]],
+            'discussion unstickied' => [DiscussionWasUnstickied::class, 200, 'Unstickied discussion `Hidden topic`', ['PATCH', '/discussions/3', 'discussions', ['isSticky' => false]]],
+            'discussion tagged'     => [DiscussionWasTagged::class, 200, 'Changed the tags of `Restricted topic`', ['PATCH', '/discussions/2', 'discussions', [], $tags]],
             'post posted'         => [PostEvent\Posted::class, 201, 'New post in `Public topic`', ['POST', '/posts', 'posts', ['content' => 'Reply'], $discussion]],
             'post revised'        => [PostEvent\Revised::class, 200, 'Edited post in `Public topic`', ['PATCH', '/posts/12', 'posts', ['content' => 'Edited']]],
             'post hidden'         => [PostEvent\Hidden::class, 200, 'Hid post in `Public topic`', ['PATCH', '/posts/12', 'posts', ['isHidden' => true]]],

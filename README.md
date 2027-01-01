@@ -35,6 +35,8 @@ If the forum has a [queue](#use-a-queue), its workers have to restart to use the
 - Turn on the events to send a message for (e.g., Discussions: Started, Posts: Posted, Users: Registered).
 - Optionally, choose what to include and how messages look, then click **Add webhook**.
 
+There are events for discussions that are locked or unlocked, stickied or unstickied, and given other tags while the Lock, Sticky and Tags extensions are enabled. A new discussion isn't announced as tagged: its tags come with it.
+
 Messages to Discord, Slack and Microsoft Teams can include usernames, display names, avatars and the text of posts, also with `flarum/gdpr`, so the service you choose receives personal data.
 
 #### Getting Webhook URLs
@@ -81,7 +83,9 @@ The **Visibility** of a webhook decides what it sends:
 
 Both are checked when something happens, and again when the message is sent.
 
-A webhook with **Tags** only sends messages about discussions and posts with one of them. While the Tags extension is disabled, it sends nothing about discussions and posts, until the extension is enabled again or you remove the restriction from the webhook. Messages about users and groups don't depend on tags.
+A webhook with **Tags** only sends messages about discussions and posts with one of them. While the Tags extension is disabled, it sends nothing about discussions and posts, until the extension is enabled again or you remove the restriction from the webhook. Messages about users and groups don't depend on tags. When the tags of a discussion change, the ones it has afterwards count: a webhook for **Support** is told when a discussion is moved there, and when one that stays there gets or loses another tag, but not when one leaves.
+
+Messages about changed tags only mention the tags that the webhook's audience can see, and aren't sent if only others changed. A webhook that only gets what guests can see isn't told that a discussion was moved from where guests couldn't open it, as that would reveal that it was somewhere else. It also isn't told about a discussion moved to such a place. It gets to know who locked, stickied or tagged a discussion if the forum's own post about it is there for guests to see. The forum deletes that post when the same person undoes the change right away.
 
 Messages use the current names of members, also when a delivery is tried again after someone was renamed or anonymized. When someone's account is erased with `flarum/gdpr`, the message about it doesn't say whose it was.
 
@@ -169,8 +173,8 @@ Answer with a 2xx status as soon as the delivery is stored, and do the work afte
 | `forum` | object | `url` and `title` |
 | `discussion`, `post`, `user`, `group` | object | What the event is about, see below |
 | `message` | object | For events that other extensions add: `title`, `url` and `text`, each a string or null |
-| `previous` | object or null | What was renamed, with the old values. Null for webhooks that only get what guests can see, except for the title of a discussion if they can see it there. |
-| `actor` | user or null | Who did it. For a new user, the user. Null if it wasn't a user, or, for webhooks that only get what guests can see, if guests can't see who it was. For a renamed discussion, that's when they can't see the old title. Also null for someone erased since. |
+| `previous` | object or null | What was renamed or tagged, with the old values. Null for webhooks that only get what guests can see, except for the title of a discussion if they can see it there, and its tags. |
+| `actor` | user or null | Who did it. For a new user, the user. Null if it wasn't a user, or, for webhooks that only get what guests can see, if guests can't see who it was. For a renamed discussion, that's when they can't see the old title, and for one that was locked, unlocked, stickied, unstickied or tagged, when they can't see the forum's post about it. Also null for someone erased since. |
 | `extensions` | object | What other extensions add, by extension ID, or `local` for the forum's own `extend.php`. Left out if there is nothing. |
 
 Only the objects of the event are there:
@@ -180,6 +184,8 @@ Only the objects of the event are there:
 | `discussion.started` | `discussion`, `post` (what it was started with, or null if that's gone) |
 | `discussion.renamed` | `discussion`, `previous` (`title`) |
 | `discussion.hidden`, `discussion.restored`, `discussion.deleted` | `discussion` |
+| `discussion.locked`, `discussion.unlocked`, `discussion.stickied`, `discussion.unstickied` | `discussion` |
+| `discussion.tagged` | `discussion` with its new `tags`, `previous` (`tags`) |
 | `post.posted`, `post.revised`, `post.hidden`, `post.restored`, `post.deleted`, `post.approved` | `discussion`, `post` |
 | `user.registered`, `user.deleted` | `user` |
 | `user.renamed` | `user`, `previous` (`username`) |
@@ -189,6 +195,7 @@ Only the objects of the event are there:
 - The first post of a discussion comes with `discussion.started`, not as `post.posted`.
 - A webhook that only gets what guests can see isn't told that a post had to be approved. When it is, and the webhook is subscribed to approvals, it gets `discussion.started` or `post.posted`.
 - Such a webhook gets nothing about content that guests can't see. When something is hidden, guests no longer see it, so it isn't told about that either.
+- `previous.tags` has the slugs of the tags the discussion had, as far as the webhook's audience can see them. Compare them with `discussion.tags` to know what changed. Those that were deleted before the delivery are left out, except old ones for webhooks that get everything admins can see.
 - Email addresses and IP addresses are never part of these objects. Usernames and display names are, also with `flarum/gdpr`, which lists usernames as personal data: treat what you receive accordingly.
 
 `discussion`:
@@ -199,7 +206,7 @@ Only the objects of the event are there:
 | `title` | string | At the time of the event, or for webhooks that only get what guests can see, at the time of the delivery |
 | `slug` | string or null | As in the URL and the forum's API. Null if the discussion was deleted. |
 | `url` | string or null | Null if the discussion was deleted |
-| `tags` | array of strings or null | The slugs of all its tags that the webhook's audience can see. Null unless **Include the tags** is on and the Tags extension is enabled. |
+| `tags` | array of strings or null | The slugs of all its tags that the webhook's audience can see. Null unless **Include the tags** is on and the Tags extension is enabled. `discussion.tagged` always has them, as they were right after that change. |
 | `first_post_id` | integer or null | Null if the first post was deleted, or the webhook's audience can't see it |
 
 `post`:
@@ -316,6 +323,42 @@ A renamed discussion:
   },
   "previous": {
     "title": "Welcome to the forum"
+  },
+  "actor": {
+    "id": 1,
+    "username": "admin",
+    "display_name": "admin",
+    "url": "https://forum.example.com/u/admin"
+  }
+}
+```
+
+A discussion moved from one tag to another:
+
+```json
+{
+  "version": 1,
+  "event": "discussion.tagged",
+  "delivery": "0d0f3c52-6c0e-4f0e-9a57-2b8f4c1d7e36",
+  "occurred_at": "2027-01-01T20:15:42Z",
+  "forum": {
+    "url": "https://forum.example.com",
+    "title": "Example Forum"
+  },
+  "discussion": {
+    "id": 7,
+    "title": "Welcome! Say hello",
+    "slug": "7-welcome-say-hello",
+    "url": "https://forum.example.com/d/7-welcome-say-hello",
+    "tags": [
+      "introductions"
+    ],
+    "first_post_id": 17
+  },
+  "previous": {
+    "tags": [
+      "general"
+    ]
   },
   "actor": {
     "id": 1,
