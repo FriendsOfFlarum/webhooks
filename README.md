@@ -16,13 +16,13 @@ composer require fof/webhooks
 
 On a forum with a [queue](#use-a-queue), let it empty before updating: deliveries that version 2.0 queued for webhooks that only get what guests can see are dropped after the update.
 
+Discord webhooks with the URL of another service start to send messages. Version 2.0 kept them but sent nothing, and the admin panel says that their URL isn't valid. Delete any that you don't want before updating.
+
 ```sh
 composer update fof/webhooks
 php flarum migrate
 php flarum cache:clear
 ```
-
-Discord webhooks with the URL of another service, to which nothing was sent before, start to send messages. If you have any that you don't want, delete them before updating.
 
 If the forum has a [queue](#use-a-queue), its workers have to restart to use the new version. Clearing the cache makes them stop after their current job: start them again, unless a process manager or the scheduler does that.
 
