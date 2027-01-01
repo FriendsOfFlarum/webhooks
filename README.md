@@ -22,6 +22,8 @@ php flarum migrate
 php flarum cache:clear
 ```
 
+Discord webhooks with the URL of another service, to which nothing was sent before, start to send messages. If you have any that you don't want, delete them before updating.
+
 If the forum has a [queue](#use-a-queue), its workers have to restart to use the new version. Clearing the cache makes them stop after their current job: start them again, unless a process manager or the scheduler does that.
 
 ### Usage
@@ -44,7 +46,7 @@ Messages to Discord, Slack and Microsoft Teams can include usernames, display na
 4. Customize the name (can be overridden by extension settings).
 5. Copy the generated **Webhook URL**.
 
-Other services that accept Discord's format work too, at any `http://` or `https://` address. The admin panel shows a warning with such a webhook, in case the URL is a mistake.
+Other services that accept Discord's format work too, at any `http://` or `https://` address. The admin panel shows a warning with such a webhook, in case the URL is a mistake. URLs of Discord itself have to start with `https://`.
 
 #### Slack
 

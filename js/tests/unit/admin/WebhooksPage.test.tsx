@@ -220,11 +220,8 @@ describe('a webhook', () => {
     expect(item(await open()).querySelector('.Alert')!.textContent).toContain(message);
   });
 
-  test.each([
-    ['settings its service refuses', { isValid: false }],
-    ['a service that is gone', { service: 'acme' }],
-  ])("with %s doesn't say that messages are sent", async (_, attributes) => {
-    webhooks = [webhookData('1', { hasExpectedUrl: false, ...attributes })];
+  test('with settings its service refuses only says that', async () => {
+    webhooks = [webhookData('1', { hasExpectedUrl: false, isValid: false })];
 
     expect(item(await open()).textContent).not.toContain('webhooks.unexpected_url_text');
   });

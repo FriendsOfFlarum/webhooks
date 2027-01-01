@@ -798,8 +798,8 @@ class MessageTest extends DeliveryTestCase
 
         $this->posted('Hello');
 
-        $this->assertCount(1, $this->requests);
         $this->assertSame('Hello', $this->message()['embeds'][0]['description']);
+        $this->assertSame($url, (string) $this->requests[0]['request']->getUri());
         $attributes = json_decode((string) $this->apiResponse('GET', '/fof-webhooks')->getBody(), true)['data'][0]['attributes'];
         $this->assertSame([true, $expected], [$attributes['isValid'], $attributes['hasExpectedUrl']]);
     }

@@ -68,7 +68,7 @@ fof-webhooks:
       any_tag_text: Any tag
       tags_text: "{count, plural, one {# tag} other {# tags}}"
       no_events_text: This webhook doesn't send anything yet. Edit it to choose some events.
-      unexpected_url_text: "This doesn't look like a webhook URL from {service}. Messages are sent to it anyway, so check it unless it belongs to another service that accepts the same format."
+      unexpected_url_text: "This doesn't look like a webhook URL from {service}. Check it, unless it belongs to another service that accepts the same format."
       unavailable_events_text: This webhook doesn't send anything, because the extension its events come from is disabled. Edit it to choose other events.
 
     notices:
