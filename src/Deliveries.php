@@ -40,7 +40,7 @@ class Deliveries
      */
     public function subscribers(string $name): Collection
     {
-        return Webhook::query()->get()
+        return Webhook::query()->orderBy('id')->get()
             ->filter(fn (Webhook $webhook) => in_array($name, $webhook->getEvents(), true) && $webhook->isValid())
             ->load('group');
     }

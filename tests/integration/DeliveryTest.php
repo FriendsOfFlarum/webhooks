@@ -543,7 +543,7 @@ class DeliveryTest extends DeliveryTestCase
         $this->dispatch(new \Flarum\Group\Event\Deleted($group, $admin));
 
         foreach (array_column($this->database()->getQueryLog(), 'query') as $query) {
-            $this->assertMatchesRegularExpression('/ from .\w*webhooks.$/', $query);
+            $this->assertMatchesRegularExpression('/ from .\w*webhooks.( order by .id. asc)?$/', $query);
         }
         $this->assertCount(0, $this->jobs());
     }

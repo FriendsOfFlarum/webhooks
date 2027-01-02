@@ -24,6 +24,9 @@ const EVENT_GROUP_PRIORITIES: Record<string, number> = {
   'flarum.discussion': 50,
   'flarum.post': 40,
   'flarum.approval': 30,
+  'flarum.tags': 28,
+  'flarum.lock': 26,
+  'flarum.sticky': 24,
   'flarum.user': 20,
   'flarum.group': 10,
 };

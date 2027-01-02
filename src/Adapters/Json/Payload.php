@@ -21,9 +21,12 @@ use Flarum\Group\Event as GroupEvent;
 use Flarum\Group\Group;
 use Flarum\Http\SlugManager;
 use Flarum\Http\UrlGenerator;
+use Flarum\Lock\Event as LockEvent;
 use Flarum\Post\Event as PostEvent;
 use Flarum\Post\Post;
 use Flarum\Settings\SettingsRepositoryInterface;
+use Flarum\Sticky\Event as StickyEvent;
+use Flarum\Tags\Event\DiscussionWasTagged;
 use Flarum\User\Event as UserEvent;
 use Flarum\User\User;
 use FoF\Webhooks\Audience;
@@ -50,23 +53,28 @@ class Payload
     public const ADDITIONS = 'fof-webhooks.payload.additions';
 
     public const EVENTS = [
-        DiscussionEvent\Started::class  => 'discussion.started',
-        DiscussionEvent\Renamed::class  => 'discussion.renamed',
-        DiscussionEvent\Hidden::class   => 'discussion.hidden',
-        DiscussionEvent\Restored::class => 'discussion.restored',
-        DiscussionEvent\Deleted::class  => 'discussion.deleted',
-        PostEvent\Posted::class         => 'post.posted',
-        PostEvent\Revised::class        => 'post.revised',
-        PostEvent\Hidden::class         => 'post.hidden',
-        PostEvent\Restored::class       => 'post.restored',
-        PostEvent\Deleted::class        => 'post.deleted',
-        PostWasApproved::class          => 'post.approved',
-        UserEvent\Registered::class     => 'user.registered',
-        UserEvent\Renamed::class        => 'user.renamed',
-        UserEvent\Deleted::class        => 'user.deleted',
-        GroupEvent\Created::class       => 'group.created',
-        GroupEvent\Renamed::class       => 'group.renamed',
-        GroupEvent\Deleted::class       => 'group.deleted',
+        DiscussionEvent\Started::class             => 'discussion.started',
+        DiscussionEvent\Renamed::class             => 'discussion.renamed',
+        DiscussionEvent\Hidden::class              => 'discussion.hidden',
+        DiscussionEvent\Restored::class            => 'discussion.restored',
+        DiscussionEvent\Deleted::class             => 'discussion.deleted',
+        LockEvent\DiscussionWasLocked::class       => 'discussion.locked',
+        LockEvent\DiscussionWasUnlocked::class     => 'discussion.unlocked',
+        StickyEvent\DiscussionWasStickied::class   => 'discussion.stickied',
+        StickyEvent\DiscussionWasUnstickied::class => 'discussion.unstickied',
+        DiscussionWasTagged::class                 => 'discussion.tagged',
+        PostEvent\Posted::class                    => 'post.posted',
+        PostEvent\Revised::class                   => 'post.revised',
+        PostEvent\Hidden::class                    => 'post.hidden',
+        PostEvent\Restored::class                  => 'post.restored',
+        PostEvent\Deleted::class                   => 'post.deleted',
+        PostWasApproved::class                     => 'post.approved',
+        UserEvent\Registered::class                => 'user.registered',
+        UserEvent\Renamed::class                   => 'user.renamed',
+        UserEvent\Deleted::class                   => 'user.deleted',
+        GroupEvent\Created::class                  => 'group.created',
+        GroupEvent\Renamed::class                  => 'group.renamed',
+        GroupEvent\Deleted::class                  => 'group.deleted',
     ];
 
     public function __construct(
@@ -133,14 +141,16 @@ class Payload
     }
 
     /**
-     * What was changed. Guests can see old titles, of which the forum adds a post to the discussion, but not other old names.
+     * What was changed. Guests can see old titles and tags, of which the forum adds a post to the discussion, but not other
+     * old names.
      *
-     * @return array{previous?: ?array<string, ?string>}
+     * @return array{previous?: ?array<string, string|string[]|null>}
      */
     protected function previous(Webhook $webhook, object $event): array
     {
         return match (true) {
             $event instanceof DiscussionEvent\Renamed => ['previous' => $this->audience->canSeeOldTitle($webhook, $event->discussion, $event->oldTitle) ? ['title' => $event->oldTitle] : null],
+            $event instanceof DiscussionWasTagged     => ['previous' => ['tags' => $this->audience->oldTagSlugs($webhook, $event)]],
             $event instanceof UserEvent\Renamed       => ['previous' => $webhook->asGuest() ? null : ['username' => $event->oldUsername]],
             $event instanceof GroupEvent\Renamed      => ['previous' => $webhook->asGuest() ? null : ['name_singular' => $event->oldNameSingular, 'name_plural' => $event->oldNamePlural]],
             default                                   => [],
@@ -153,13 +163,15 @@ class Payload
     protected function discussion(Webhook $webhook, object $event, Discussion $discussion): array
     {
         $slug = $this->discussionSlug($discussion);
+        // The old tags alone wouldn't say what changed.
+        $includeTags = $webhook->include_tags || $event instanceof DiscussionWasTagged;
 
         return [
             'id'            => $discussion->id,
             'title'         => $discussion->title,
             'slug'          => $slug,
             'url'           => $slug === null ? null : $this->discussionUrl($slug),
-            'tags'          => $webhook->include_tags && $this->extensions->isEnabled('flarum-tags') ? $this->audience->tagSlugs($webhook, $event) : null,
+            'tags'          => $includeTags && $this->extensions->isEnabled('flarum-tags') ? $this->audience->tagSlugs($webhook, $event) : null,
             'first_post_id' => $this->audience->firstPostId($webhook, $discussion),
         ];
     }

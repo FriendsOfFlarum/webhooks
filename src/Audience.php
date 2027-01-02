@@ -16,9 +16,17 @@ use Flarum\Discussion\Event\Deleted as DiscussionDeleted;
 use Flarum\Extension\ExtensionManager;
 use Flarum\Group\Event\Deleted as GroupDeleted;
 use Flarum\Group\Group;
+use Flarum\Lock\Event\DiscussionWasLocked;
+use Flarum\Lock\Event\DiscussionWasUnlocked;
+use Flarum\Lock\Post\DiscussionLockedPost;
 use Flarum\Post\DiscussionRenamedPost;
 use Flarum\Post\Event\Deleted as PostDeleted;
 use Flarum\Post\Post;
+use Flarum\Sticky\Event\DiscussionWasStickied;
+use Flarum\Sticky\Event\DiscussionWasUnstickied;
+use Flarum\Sticky\Post\DiscussionStickiedPost;
+use Flarum\Tags\Event\DiscussionWasTagged;
+use Flarum\Tags\Post\DiscussionTaggedPost;
 use Flarum\Tags\Tag;
 use Flarum\User\Event\Deleted as UserDeleted;
 use Flarum\User\Guest;
@@ -40,10 +48,18 @@ use WeakMap;
  * For a deletion they are taken just before it, as the subject's row, posts and
  * tags can no longer be queried afterwards.
  *
- * @phpstan-type Answers array{guests: bool, admins: bool, tags: int[]}
+ * @phpstan-type Answers array{guests: bool, admins: bool, tags: int[], post?: ?int}
  */
 class Audience
 {
+    protected const EVENT_POSTS = [
+        DiscussionWasLocked::class     => DiscussionLockedPost::class,
+        DiscussionWasUnlocked::class   => DiscussionLockedPost::class,
+        DiscussionWasStickied::class   => DiscussionStickiedPost::class,
+        DiscussionWasUnstickied::class => DiscussionStickiedPost::class,
+        DiscussionWasTagged::class     => DiscussionTaggedPost::class,
+    ];
+
     /**
      * @var WeakMap<Model, Answers>
      */
@@ -64,6 +80,11 @@ class Audience
      */
     protected WeakMap $oldTitles;
 
+    /**
+     * @var WeakMap<DiscussionWasTagged, array<string, array<int, array{name: string, slug: string}>>> The discussion's tags before the change, like `$tags`.
+     */
+    protected WeakMap $oldTags;
+
     protected ?Group $admins = null;
 
     public function __construct(protected ExtensionManager $extensions, protected LoggerInterface $log)
@@ -72,6 +93,7 @@ class Audience
         $this->unannounced = new WeakMap();
         $this->tags = new WeakMap();
         $this->oldTitles = new WeakMap();
+        $this->oldTags = new WeakMap();
     }
 
     public function includes(Webhook $webhook, Discussion|Post|User|Group $subject): bool
@@ -153,6 +175,58 @@ class Audience
         $this->tags[$subject] = $tags;
 
         return $tags[$audience];
+    }
+
+    /**
+     * @return array{added: string[], removed: string[]}
+     */
+    public function changedTagNames(Webhook $webhook, DiscussionWasTagged $event): array
+    {
+        $old = $this->oldTags($this->key($webhook), $event);
+        $new = $this->tags($webhook, $event);
+
+        return [
+            'added'   => array_column(array_diff_key($new, $old), 'name'),
+            'removed' => array_column(array_diff_key($old, $new), 'name'),
+        ];
+    }
+
+    /**
+     * @return string[]
+     */
+    public function oldTagSlugs(Webhook $webhook, DiscussionWasTagged $event): array
+    {
+        return array_column($this->oldTags($this->key($webhook), $event), 'slug');
+    }
+
+    /**
+     * @return array<int, array{name: string, slug: string}>
+     */
+    protected function oldTags(string $audience, DiscussionWasTagged $event): array
+    {
+        $tags = $this->oldTags[$event] ?? [];
+        $tags[$audience] ??= $this->findTags(Arr::pluck($event->oldTags, 'id'), $audience === 'guests');
+        $this->oldTags[$event] = $tags;
+
+        return $tags[$audience];
+    }
+
+    /**
+     * Not if the audience can't see one of the tags, before or after the change: leaving it out would still show that
+     * there is one, for example where every discussion needs a tag.
+     *
+     * @param int[]                                         $newIds
+     * @param array<int, array{name: string, slug: string}> $new
+     */
+    protected function canSeeTagChange(string $audience, DiscussionWasTagged $event, array $newIds, array $new): bool
+    {
+        $oldIds = Arr::pluck($event->oldTags, 'id');
+        $old = $this->oldTags($audience, $event);
+
+        // Someone who is only let in by a restricted tag can't see discussions without tags.
+        return array_keys($old) !== array_keys($new)
+            && (($old && $new) || $this->viewer($audience === 'guests')->hasPermission('viewForum'))
+            && !Tag::query()->whereKey([...$oldIds, ...$newIds])->whereKeyNot(array_keys($old + $new))->exists();
     }
 
     /**
@@ -285,6 +359,15 @@ class Audience
     }
 
     /**
+     * Guests can't if the forum's post about it is hidden from them or was deleted, for example because the same person
+     * undid it right away.
+     */
+    public function canSeeWhoDidIt(Webhook $webhook, Discussion $discussion): bool
+    {
+        return !$webhook->asGuest() || isset($this->answers[$discussion]['post']);
+    }
+
+    /**
      * Webhooks don't name an author whom their audience can't see. Admins are still told who wrote something if the
      * account was deleted.
      */
@@ -336,7 +419,7 @@ class Audience
             $subject instanceof Group      => GroupDeleted::class,
         };
 
-        $mayAnnounce = fn (string $event) => $event === $deleted || !preg_match('/^Flarum\\\\(Discussion|Post|User|Group|Approval)\\\\Event\\\\/', $event);
+        $mayAnnounce = fn (string $event) => $event === $deleted || !preg_match('/^Flarum\\\\(Discussion|Post|User|Group|Approval|Lock|Sticky|Tags)\\\\Event\\\\/', $event);
 
         return $this->audiences(Webhook::query()->get(['service', 'url', 'events', 'group_id'])->filter(
             fn (Webhook $webhook) => $webhook->isValid() && array_filter($webhook->getEvents(), $mayAnnounce)
@@ -366,11 +449,43 @@ class Audience
             return null;
         }
 
-        return $subject->exists ? $this->ask($subject, $this->audiences($webhooks)) : $this->answers[$subject] ?? null;
+        if (!$subject->exists) {
+            return $this->answers[$subject] ?? null;
+        }
+
+        $answers = $this->ask($subject, $this->audiences($webhooks));
+
+        if ($event instanceof DiscussionWasTagged) {
+            $answers['guests'] = $answers['guests'] && $this->canSeeTagChange('guests', $event, $answers['tags'], $this->findTags($answers['tags'], true));
+            $answers['admins'] = $answers['admins'] && $this->canSeeTagChange('admins', $event, $answers['tags'], $this->findTags($answers['tags'], false));
+        }
+
+        if ($answers['guests'] && isset(static::EVENT_POSTS[$event::class])) {
+            $answers['post'] = $this->eventPostId($event);
+        }
+
+        return $answers;
     }
 
     /**
-     * @param array{guests: bool, admins?: bool, tags: int[]}|null $answers
+     * The post the forum just added about the event, or merged it into, if guests can see it. Merging deletes the post
+     * before if the event undid it.
+     */
+    protected function eventPostId(object $event): ?int
+    {
+        $type = static::EVENT_POSTS[$event::class];
+        $post = Arr::last($event->discussion->getModifiedPosts(), fn (Post $post) => $post instanceof $type);
+
+        return $post?->exists ? $this->postIdForGuests($event->discussion, $post->id) : null;
+    }
+
+    protected function postIdForGuests(Discussion $discussion, int $id): ?int
+    {
+        return $discussion->posts()->whereKey($id)->whereVisibleTo(new Guest())->value('id');
+    }
+
+    /**
+     * @param array{guests: bool, admins?: bool, tags: int[], post?: ?int}|null $answers
      */
     public function import(Webhook $webhook, object $event, ?array $answers): void
     {
@@ -384,11 +499,19 @@ class Audience
         // Jobs queued by older versions don't say what guests, or admins, could see at the time.
         $answers ??= ['guests' => false, 'tags' => $this->tagIds($subject)];
 
-        $this->answers[$subject] = $this->answer(
-            $webhook,
-            ($answers[$this->key($webhook)] ?? $this->isKnownNotToBePrivate($subject)) && $this->isStillVisibleTo($this->viewer($webhook->asGuest()), $subject, $answers['tags']),
-            $this->remainingTagIds($subject, $answers['tags'])
-        );
+        $isVisible = ($answers[$this->key($webhook)] ?? $this->isKnownNotToBePrivate($subject))
+            && $this->isStillVisibleTo($this->viewer($webhook->asGuest()), $subject, $answers['tags']);
+
+        if ($event instanceof DiscussionWasTagged) {
+            // Those of this change, even if the tags were changed again since.
+            $new = $this->findTags($answers['tags'], $webhook->asGuest());
+            $this->tags[$subject] = [$this->key($webhook) => $new];
+            $isVisible = $isVisible && $this->canSeeTagChange($this->key($webhook), $event, $answers['tags'], $new);
+        }
+
+        $postId = $isVisible && $webhook->asGuest() && $subject instanceof Discussion && isset($answers['post']) ? $this->postIdForGuests($subject, $answers['post']) : null;
+
+        $this->answers[$subject] = $this->answer($webhook, $isVisible, $this->remainingTagIds($subject, $answers['tags']), $postId);
     }
 
     /**
@@ -398,12 +521,13 @@ class Audience
      *
      * @return Answers
      */
-    protected function answer(Webhook $webhook, bool $isVisible, array $tags): array
+    protected function answer(Webhook $webhook, bool $isVisible, array $tags, ?int $postId = null): array
     {
         return [
             'guests' => $webhook->asGuest() && $isVisible,
             'admins' => !$webhook->asGuest() && $isVisible,
             'tags'   => $tags,
+            'post'   => $postId,
         ];
     }
 
@@ -433,16 +557,16 @@ class Audience
 
         return $discussion
             ? $discussion->newQuery()->whereVisibleTo($viewer)->whereKey($discussion->getKey())->exists()
-            : $this->canStillSeeWhereItWas($viewer, $subject, $tagIds);
+            : $this->canSeeWhereItWas($viewer, $subject, $tagIds);
     }
 
     /**
-     * Of what was deleted, only the access to the forum and to the tags it had can still be asked. As in core, that
-     * doesn't matter for groups.
+     * Of what was deleted, or had other tags, only the access to the forum and to the tags it had can still be asked. As
+     * in core, that doesn't matter for groups.
      *
      * @param int[] $tagIds
      */
-    protected function canStillSeeWhereItWas(User $viewer, Discussion|Post|User|Group $subject, array $tagIds): bool
+    protected function canSeeWhereItWas(User $viewer, Discussion|Post|User|Group $subject, array $tagIds): bool
     {
         if ($subject instanceof Group) {
             return true;

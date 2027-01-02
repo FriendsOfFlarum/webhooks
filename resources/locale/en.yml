@@ -9,6 +9,14 @@ fof-webhooks:
       hidden: "Hid discussion `{1}`"
       restored: "Restored discussion `{1}`"
       deleted: "Deleted discussion `{1}`"
+      locked: "Locked discussion `{1}`"
+      unlocked: "Unlocked discussion `{1}`"
+      stickied: "Stickied discussion `{1}`"
+      unstickied: "Unstickied discussion `{1}`"
+      tagged:
+        title: "Changed the tags of `{1}`"
+        added: "Added: {1}"
+        removed: "Removed: {1}"
 
     group:
       created: "Created `{1}` group"
@@ -193,6 +201,23 @@ fof-webhooks:
             title: Approval
 
             postwasapproved: Post approved
+
+          lock:
+            title: Lock
+
+            discussionwaslocked: Discussion locked
+            discussionwasunlocked: Discussion unlocked
+
+          sticky:
+            title: Sticky
+
+            discussionwasstickied: Discussion stickied
+            discussionwasunstickied: Discussion unstickied
+
+          tags:
+            title: => fof-webhooks.admin.modal.tags_label
+
+            discussionwastagged: Discussion tags changed
 
         other:
           title: Other events

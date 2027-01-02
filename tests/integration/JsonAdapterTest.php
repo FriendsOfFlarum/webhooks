@@ -101,6 +101,7 @@ class JsonAdapterTest extends DeliveryTestCase
         $member = ['id' => 'new', 'username' => 'newcomer', 'display_name' => 'newcomer', 'url' => self::FORUM.'/u/newcomer'];
         $renamed = ['id' => 2, 'username' => 'renamed', 'display_name' => 'renamed', 'url' => self::FORUM.'/u/renamed'];
         $gone = ['id' => 2, 'username' => 'normal', 'display_name' => 'normal', 'url' => null];
+        $hidden = ['id' => 3, 'title' => 'Hidden topic', 'slug' => '3-discussion-3', 'url' => self::FORUM.'/d/3-discussion-3', 'first_post_id' => 31];
         $pending = ['id' => 4, 'title' => 'Pending topic', 'slug' => '4-discussion-4', 'url' => self::FORUM.'/d/4-discussion-4', 'first_post_id' => 41];
         $approved = ['id' => 41, 'number' => 1, 'url' => self::FORUM.'/d/4-discussion-4/1', 'is_first' => true, 'content' => 'Content of post 1 in 4'];
 
@@ -127,13 +128,38 @@ class JsonAdapterTest extends DeliveryTestCase
             ],
             'discussion.restored' => [
                 ['PATCH', '/discussions/3', 'discussions', ['isHidden' => false]],
-                ['discussion' => self::topic(['id' => 3, 'title' => 'Hidden topic', 'slug' => '3-discussion-3', 'url' => self::FORUM.'/d/3-discussion-3', 'first_post_id' => 31]), 'actor' => self::ADMIN],
+                ['discussion' => self::topic($hidden), 'actor' => self::ADMIN],
                 ['actor'      => null],
             ],
             'discussion.deleted' => [
                 ['DELETE', '/discussions/1'],
                 ['discussion' => self::topic(['slug' => null, 'url' => null, 'first_post_id' => null]), 'actor' => self::ADMIN],
                 ['actor'      => null],
+            ],
+            'discussion.locked' => [
+                ['PATCH', '/discussions/1', 'discussions', ['isLocked' => true]],
+                ['discussion' => self::topic(), 'actor' => self::ADMIN],
+                [],
+            ],
+            'discussion.unlocked' => [
+                ['PATCH', '/discussions/3', 'discussions', ['isLocked' => false]],
+                ['discussion' => self::topic($hidden), 'actor' => self::ADMIN],
+                null,
+            ],
+            'discussion.stickied' => [
+                ['PATCH', '/discussions/1', 'discussions', ['isSticky' => true]],
+                ['discussion' => self::topic(), 'actor' => self::ADMIN],
+                [],
+            ],
+            'discussion.unstickied' => [
+                ['PATCH', '/discussions/3', 'discussions', ['isSticky' => false]],
+                ['discussion' => self::topic($hidden), 'actor' => self::ADMIN],
+                null,
+            ],
+            'discussion.tagged' => [
+                ['PATCH', '/discussions/1', 'discussions', [], $tags],
+                ['discussion' => self::topic(['tags' => ['public', 'other']]), 'previous' => ['tags' => ['public']], 'actor' => self::ADMIN],
+                [],
             ],
             'post.posted' => [
                 ['POST', '/posts', 'posts', ['content' => 'A reply'], $ofPublic],

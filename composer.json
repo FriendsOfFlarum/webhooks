@@ -60,6 +60,8 @@
             "optional-dependencies": [
                 "flarum/tags",
                 "flarum/approval",
+                "flarum/lock",
+                "flarum/sticky",
                 "flarum/gdpr",
                 "flarum/audit",
                 "flarum/mcp"
@@ -100,7 +102,9 @@
         "flarum/approval": "*",
         "flarum/audit": "*",
         "flarum/gdpr": "*",
+        "flarum/lock": "*",
         "flarum/mcp": "*",
+        "flarum/sticky": "*",
         "flarum/testing": "^2.1"
     },
     "autoload-dev": {
